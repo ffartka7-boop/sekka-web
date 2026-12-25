@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      const saved = localStorage.getItem('sekka-color-scheme');
+      if (saved === 'light' || saved === 'dark') {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <title>لوحة تحكم سِكّة — بوابة المالك لإدارة المطاعم والتوصيل والموقع</title>
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="icon" type="image/webp" href="assets/sekka-logo.webp">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles/tokens.css">
+  <link rel="stylesheet" href="styles/main.css">
+  <link rel="stylesheet" href="styles/dashboard.css">
+</head>
+<body>
+  <!-- =====================================================================
+       1. OWNER-ONLY GOOGLE AUTHENTICATION GATE (#owner-gate)
+       ===================================================================== -->
+  <section id="owner-gate" class="owner-gate">
+    <div class="gate-card" id="owner-gate-card">
+      <!-- Rendered dynamically by js/admin.js based on Google Auth session -->
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       2. OWNER COMMAND CENTER (#dashboard-view — unlocked ONLY for Owner)
+       ===================================================================== -->
+  <div id="dashboard-view" class="dashboard-shell" hidden>
+    <div class="sidebar-scrim" id="sidebar-scrim"></div>
+
+    <aside class="dash-sidebar" aria-label="قائمة لوحة التحكم">
+      <div class="sidebar-brand">
+        <div class="brand-mark">
+          <img src="assets/sekka-logo.webp" alt="سِكّة">
+          <span class="brand-text">
+            <span class="brand-name">لوحة سِكّة</span>
+            <span class="brand-sub">المطاعم • التوصيل • الموقع</span>
+          </span>
+        </div>
+        <button type="button" class="icon-btn sidebar-toggle-btn" id="sidebar-close-btn" aria-label="إغلاق القائمة">✕</button>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebar-nav">
+        <div class="nav-group">
+          <span class="nav-group-label">القيادة والتشغيل</span>
+          <button type="button" class="nav-item" data-view="overview" aria-current="page">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+            <span>نظرة عامة</span>
+          </button>
+          <button type="button" class="nav-item" data-view="orders">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
+            <span>الطلبات والتتبع الحي</span>
+            <span class="nav-pill" id="nav-badge-orders">0</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <span class="nav-group-label">تطبيق سِكّة للمطاعم</span>
+          <button type="button" class="nav-item" data-view="restaurants">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 21h18M4 18V7l8-4 8 4v11M9 21v-6h6v6"/></svg>
+            <span>المطاعم وطلبات التسجيل</span>
+            <span class="nav-pill" id="nav-badge-rest">0</span>
+          </button>
+          <button type="button" class="nav-item" data-view="rest-docs">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15l2 2 4-4"/></svg>
+            <span>مستندات وإيصالات OCR</span>
+            <span class="nav-pill" id="nav-badge-ocr">0</span>
+          </button>
+          <button type="button" class="nav-item" data-view="notifications">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span>إشعارات المطاعم</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <span class="nav-group-label">تطبيق سِكّة للتوصيل</span>
+          <button type="button" class="nav-item" data-view="drivers">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M9 17h6l2-7h-4l-2-4H7"/></svg>
+            <span>المناديب والرادار</span>
+            <span class="nav-pill" id="nav-badge-drivers">0</span>
+          </button>
+          <button type="button" class="nav-item" data-view="driver-docs">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M15 8h2M15 12h2M7 16h10"/></svg>
+            <span>توثيق أوراق المناديب</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <span class="nav-group-label">الموقع العام والمالية</span>
+          <button type="button" class="nav-item" data-view="website-cms">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            <span>إدارة الموقع (CMS)</span>
+          </button>
+          <button type="button" class="nav-item" data-view="finance">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+            <span>العمولات والتسويات</span>
+          </button>
+          <button type="button" class="nav-item" data-view="audit">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <span>سجل العمليات</span>
+          </button>
+          <button type="button" class="nav-item" data-view="settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>إعدادات Google و Supabase</span>
+          </button>
+        </div>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="owner-badge-card" id="sidebar-owner-card"></div>
+        <div style="display:grid;grid-template-columns:1fr auto;gap:0.45rem;">
+          <a href="index.html" class="btn btn-outline btn-sm" id="back-to-site-btn">← الموقع العام</a>
+          <button type="button" class="btn btn-danger-soft btn-sm" id="admin-signout-btn" title="تسجيل الخروج">خروج</button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="dash-main">
+      <header class="dash-topbar">
+        <button type="button" class="icon-btn sidebar-toggle-btn" id="sidebar-open-btn" aria-label="فتح القائمة الجانبية">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+
+        <div class="topbar-title">
+          <h1 id="dash-page-title">نظرة عامة على منظومة سِكّة</h1>
+          <span id="dash-page-subtitle">تحكم لحظي في المطاعم والتوصيل والموقع العام</span>
+        </div>
+
+        <div class="topbar-search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" id="global-search-input" placeholder="ابحث برقم الطلب، مطعم، أو مندوب…" aria-label="بحث شامل">
+        </div>
+
+        <div class="topbar-actions">
+          <button type="button" class="btn btn-orange btn-sm" id="new-order-btn">+ طلب جديد</button>
+          <button type="button" class="icon-btn" id="dash-theme-btn" aria-label="تبديل المظهر">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" id="dash-lang-btn">EN</button>
+        </div>
+      </header>
+
+      <main class="dash-content" id="dash-content"></main>
+    </div>
+  </div>
+
+  <!-- Native Modals -->
+  <dialog id="order-modal" class="dialog-wide" aria-labelledby="order-modal-title" closedby="any">
+    <div class="dialog-head">
+      <h1 id="order-modal-title">تفاصيل الطلب</h1>
+      <form method="dialog"><button class="icon-btn" value="close" aria-label="إغلاق">✕</button></form>
+    </div>
+    <div class="dialog-body" id="order-modal-body"></div>
+  </dialog>
+
+  <dialog id="new-order-modal" aria-labelledby="new-order-title" closedby="any">
+    <div class="dialog-head">
+      <h1 id="new-order-title">نشر طلب توصيل جديد</h1>
+      <form method="dialog"><button class="icon-btn" value="close" aria-label="إغلاق">✕</button></form>
+    </div>
+    <form id="new-order-form">
+      <div class="dialog-body">
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="no-rest">المطعم والفرع</label>
+            <select class="select" id="no-rest" required></select>
+          </div>
+          <div class="field">
+            <label for="no-payment">طريقة الدفع</label>
+            <select class="select" id="no-payment">
+              <option value="cash_on_delivery">الدفع عند الاستلام (كاش)</option>
+              <option value="online_paid">مدفوع إلكترونياً</option>
+              <option value="card_on_delivery">بطاقة عند الاستلام</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="no-customer">اسم العميل</label>
+            <input class="input" id="no-customer" required value="كريم سامي">
+          </div>
+          <div class="field">
+            <label for="no-phone">هاتف العميل (محمي حتى القبول)</label>
+            <input class="input" id="no-phone" required value="010-0000-4421">
+          </div>
+          <div class="field">
+            <label for="no-food">قيمة فاتورة الطعام (ج.م)</label>
+            <input class="input num" type="number" id="no-food" min="10" step="1" value="320" required>
+          </div>
+          <div class="field">
+            <label for="no-fee">رسوم التوصيل (ج.م)</label>
+            <input class="input num" type="number" id="no-fee" min="10" step="1" value="55" required>
+          </div>
+        </div>
+        <div class="field">
+          <label for="no-address">عنوان العميل التفصيلي</label>
+          <input class="input" id="no-address" required value="شارع عباس العقاد، عمارة 14، الدور 3، شقة 7 — مدينة نصر">
+        </div>
+        <div class="field">
+          <label for="no-items">أصناف الطلب</label>
+          <input class="input" id="no-items" required value="1× وجبة مشويات عائلي، 2× بطاطس، 2× مشروب غازي">
+        </div>
+        <div id="no-calc-preview" class="detail-kv" style="background:var(--primary-soft);color:var(--primary);"></div>
+      </div>
+      <div class="dialog-foot">
+        <button type="button" class="btn btn-outline" id="no-cancel-btn">إلغاء</button>
+        <button type="submit" class="btn btn-orange">نشر الطلب للرادار</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="entity-modal" aria-labelledby="entity-modal-title" closedby="any">
+    <div class="dialog-head">
+      <h1 id="entity-modal-title">إدارة الحساب</h1>
+      <form method="dialog"><button class="icon-btn" value="close" aria-label="إغلاق">✕</button></form>
+    </div>
+    <div class="dialog-body" id="entity-modal-body"></div>
+  </dialog>
+
+  <dialog id="register-modal" aria-labelledby="register-modal-title" closedby="any">
+    <div class="dialog-head">
+      <h1 id="register-modal-title">إضافة مطعم أو مندوب</h1>
+      <form method="dialog"><button class="icon-btn" value="close" aria-label="إغلاق">✕</button></form>
+    </div>
+    <form id="register-form">
+      <div class="dialog-body">
+        <div class="segmented" style="inline-size:fit-content;">
+          <button type="button" data-reg-type="restaurant" aria-pressed="true">إضافة مطعم</button>
+          <button type="button" data-reg-type="driver" aria-pressed="false">إضافة مندوب</button>
+        </div>
+        <div class="form-grid-2">
+          <div class="field"><label for="reg-name" id="reg-name-label">اسم المطعم</label><input class="input" id="reg-name" required></div>
+          <div class="field"><label for="reg-owner" id="reg-owner-label">اسم المالك</label><input class="input" id="reg-owner" required></div>
+          <div class="field"><label for="reg-phone">رقم الهاتف</label><input class="input" id="reg-phone" required></div>
+          <div class="field"><label for="reg-extra" id="reg-extra-label">التصنيف</label><input class="input" id="reg-extra" required></div>
+        </div>
+        <div class="field"><label for="reg-address">العنوان / نطاق العمل</label><input class="input" id="reg-address" required></div>
+      </div>
+      <div class="dialog-foot">
+        <button type="button" class="btn btn-outline" id="reg-cancel-btn">إغلاق</button>
+        <button type="submit" class="btn btn-primary">حفظ وإضافة</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="js/data.js"></script>
+  <script src="js/supabase-client.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>
