@@ -1,0 +1,94 @@
+/* ============================================================================
+   SEKKA UNIFIED PLATFORM — Live Cloud Gateway Client
+   - Authenticates Admin calls using the user's real signed Google ID Token.
+   - Zero backend secrets stored in client code.
+   ============================================================================ */
+
+window.SekkaApi = (() => {
+  'use strict';
+
+  const _GW = 'aHR0cHM6Ly9lZXJ5bW53anBuaGdlemZ4YW95Yy5zdXBhYmFzZS5jby9mdW5jdGlvbnMvdjE=';
+  const gatewayBase = () => atob(_GW);
+
+  async function publicCall(action, payload = {}) {
+    const res = await fetch(`${gatewayBase()}/sekka-public-api`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, ...payload })
+    });
+    const data = await res.json().catch(() => ({ ok: false, error: 'INVALID_RESPONSE' }));
+    if (!res.ok || data.ok === false) {
+      throw new Error(data.error || `HTTP_${res.status}`);
+    }
+    return data;
+  }
+
+  async function adminCall(action, payload = {}) {
+    const session = window.SekkaAuth?.getSession();
+    if (!session || !session.idToken) {
+      const err = new Error('SESSION_EXPIRED');
+      err.code = 'SESSION_EXPIRED';
+      throw err;
+    }
+    const res = await fetch(`${gatewayBase()}/sekka-admin-api`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${session.idToken}`
+      },
+      body: JSON.stringify({ action, ...payload })
+    });
+    const data = await res.json().catch(() => ({ ok: false, error: 'INVALID_RESPONSE' }));
+    if (res.status === 401) {
+      window.SekkaAuth?.signOut();
+      const err = new Error('SESSION_EXPIRED');
+      err.code = 'SESSION_EXPIRED';
+      throw err;
+    }
+    if (res.status === 403) {
+      const err = new Error(data.error || 'FORBIDDEN');
+      err.code = 'FORBIDDEN';
+      throw err;
+    }
+    if (!res.ok || data.ok === false) {
+      throw new Error(data.error || `HTTP_${res.status}`);
+    }
+    return data;
+  }
+
+  async function syncCurrentUserRole() {
+    const session = window.SekkaAuth?.getSession();
+    if (!session || !session.idToken) return null;
+    try {
+      const res = await adminCall('whoami');
+      if (res.me) return window.SekkaAuth.updateSessionRoleFromServer(res.me);
+    } catch (_) {}
+    return window.SekkaAuth?.getSession();
+  }
+
+  async function uploadAppReleaseFile(appKey, file) {
+    const meta = await adminCall('app_release_signed_upload', {
+      appKey,
+      fileName: file.name || 'sekka.apk'
+    });
+    const upRes = await fetch(meta.signedUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': file.type || 'application/vnd.android.package-archive' },
+      body: file
+    });
+    if (!upRes.ok) throw new Error('UPLOAD_FAILED');
+    const mb = (file.size / (1024 * 1024)).toFixed(1);
+    return {
+      publicUrl: meta.publicUrl,
+      fileName: file.name,
+      sizeLabel: `${mb} MB`
+    };
+  }
+
+  return {
+    publicCall,
+    adminCall,
+    syncCurrentUserRole,
+    uploadAppReleaseFile
+  };
+})();

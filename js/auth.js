@@ -1,27 +1,21 @@
 /* ============================================================================
    SEKKA UNIFIED PLATFORM — Official Google OAuth 2.0 & GIS One-Tap Engine
-   - ZERO email/password forms, ZERO "Forgot password", ZERO fake logins.
-   - Uses Official Google Identity Services (GIS One-Tap & Official Button)
-     AND normalized Root OAuth 2.0 Redirect (`https://accounts.google.com/o/oauth2/v2/auth`)
-     so only ONE Origin and ONE Redirect URI are ever needed in Google Cloud Console.
-   - Works cleanly on Cloudflare Workers (`*.workers.dev`), Cloudflare Pages
-     (`*.pages.dev`), Custom Domains, and GitHub Pages (`/sekka-web/`).
-   - Owner email verified via SHA-256 digest only (never stored in plaintext).
+   - ZERO email/password forms, ZERO fake logins.
+   - Captures real signed Google ID Token (`idToken`) for server-verified API calls.
+   - Syncs Owner & Owner-approved Admin roles directly from Sekka Cloud API.
    ============================================================================ */
 
 window.SekkaAuth = (() => {
   'use strict';
 
-  const SESSION_KEY = 'sekka-google-oauth-session-v3';
+  const SESSION_KEY = 'sekka-google-oauth-session-v4';
   const CFG_KEY = 'sekka-google-oauth-config-v3';
   const NONCE_KEY = 'sekka-google-oauth-nonce';
   const RETURN_KEY = 'sekka-google-oauth-return';
 
-  // Public Google OAuth 2.0 Web Client ID (`xxxx.apps.googleusercontent.com`)
-  // Safe in frontend code; restricted by Authorized Origins in Google Cloud Console.
   const DEFAULT_GOOGLE_CLIENT_ID = '221569334518-f45k8ee8bnebi2fmuqtrjerira08al6q.apps.googleusercontent.com';
 
-  // SHA-256 hash of authorized Owner Gmail (canonical @gmail.com)
+  // SHA-256 hash of authorized Owner Gmail (verified server-side on every API call as well)
   const OWNER_EMAIL_HASHES = new Set([
     'b524d9c16d5b243343f38fc0cc23ba5d56293a0dccd8a4ea37899a6615d96d18'
   ]);
@@ -90,7 +84,6 @@ window.SekkaAuth = (() => {
     return Array.from(arr, b => b.toString(16).padStart(2, '0')).join('');
   }
 
-  // Always compute ONE clean canonical site root URL (handles root workers.dev AND subpath /sekka-web/)
   function getCanonicalRootUrl() {
     if (!location.origin || location.origin === 'null') return '';
     const baseDir = location.pathname.replace(/(index\.html|admin\.html|admin\/?)$/i, '');
@@ -101,7 +94,6 @@ window.SekkaAuth = (() => {
   function getAdminPageUrl() {
     const root = getCanonicalRootUrl();
     if (!root) return 'admin.html';
-    // On Cloudflare Workers/Pages (*.workers.dev / *.pages.dev), /admin is the clean Pretty URL
     if (/\.workers\.dev$|\.pages\.dev$/i.test(location.hostname)) {
       return root + 'admin';
     }
@@ -116,30 +108,17 @@ window.SekkaAuth = (() => {
         const storedCid = String(parsed.googleClientId || '').trim();
         const validStoredCid = storedCid.includes('.apps.googleusercontent.com') ? storedCid : '';
         return {
-          googleClientId: (validStoredCid || DEFAULT_GOOGLE_CLIENT_ID || '').trim(),
-          googleMapsApiKey: String(parsed.googleMapsApiKey || '').trim()
+          googleClientId: (validStoredCid || DEFAULT_GOOGLE_CLIENT_ID || '').trim()
         };
       }
     } catch (_) {}
-    return { googleClientId: DEFAULT_GOOGLE_CLIENT_ID, googleMapsApiKey: '' };
+    return { googleClientId: DEFAULT_GOOGLE_CLIENT_ID };
   }
 
   function saveAuthConfig(cfg) {
-    const clean = {
-      googleClientId: String(cfg.googleClientId || '').trim(),
-      googleMapsApiKey: String(cfg.googleMapsApiKey || '').trim()
-    };
+    const clean = { googleClientId: String(cfg.googleClientId || '').trim() };
     localStorage.setItem(CFG_KEY, JSON.stringify(clean));
     return clean;
-  }
-
-  function getAuthorizedAdminsList() {
-    try {
-      const raw = localStorage.getItem(window.SEKKA_STORAGE_KEY);
-      if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed.authorizedAdmins) ? parsed.authorizedAdmins : [];
-    } catch (_) { return []; }
   }
 
   function isOwnerEmail(email) {
@@ -147,24 +126,17 @@ window.SekkaAuth = (() => {
     return OWNER_EMAIL_HASHES.has(sha256Hex(String(email).trim().toLowerCase()));
   }
 
-  function findAuthorizedAdmin(email) {
-    if (!email) return null;
-    const norm = String(email).trim().toLowerCase();
-    return getAuthorizedAdminsList().find(a => a.active !== false && String(a.email || '').trim().toLowerCase() === norm) || null;
-  }
-
-  function resolveRole(email) {
+  function resolveLocalRole(email, existing) {
     if (isOwnerEmail(email)) {
       return { isOwner: true, isAdmin: true, canAccessAdmin: true, roleLabel: 'مالك المنصة', permissions: ['ALL'] };
     }
-    const adm = findAuthorizedAdmin(email);
-    if (adm) {
+    if (existing && existing.serverVerifiedRole) {
       return {
-        isOwner: false,
-        isAdmin: true,
-        canAccessAdmin: true,
-        roleLabel: adm.roleLabel || 'مشرف معتمد',
-        permissions: Array.isArray(adm.permissions) ? adm.permissions : ['overview', 'orders', 'restaurants', 'supermarkets', 'drivers']
+        isOwner: Boolean(existing.isOwner),
+        isAdmin: Boolean(existing.canAccessAdmin),
+        canAccessAdmin: Boolean(existing.canAccessAdmin),
+        roleLabel: existing.roleLabel || 'مشرف معتمد',
+        permissions: Array.isArray(existing.permissions) ? existing.permissions : []
       };
     }
     return { isOwner: false, isAdmin: false, canAccessAdmin: false, roleLabel: 'مستخدم', permissions: [] };
@@ -175,25 +147,48 @@ window.SekkaAuth = (() => {
       const raw = localStorage.getItem(SESSION_KEY);
       if (!raw) return null;
       const s = JSON.parse(raw);
-      if (!s || !s.email || s.verifiedByGoogle !== true) return null;
+      if (!s || !s.email || !s.idToken || s.verifiedByGoogle !== true) return null;
       if (s.exp && Date.now() > s.exp) { signOut(); return null; }
-      return { ...s, ...resolveRole(s.email) };
+      return { ...s, ...resolveLocalRole(s.email, s) };
     } catch (_) { return null; }
   }
 
-  function saveGoogleSessionFromPayload(payload) {
+  function updateSessionRoleFromServer(me) {
+    const cur = getSession();
+    if (!cur || !me) return cur;
+    const updated = {
+      ...cur,
+      name: me.name || cur.name,
+      picture: me.picture || cur.picture,
+      isOwner: Boolean(me.isOwner),
+      isAdmin: Boolean(me.canAccessAdmin),
+      canAccessAdmin: Boolean(me.canAccessAdmin),
+      roleLabel: me.roleLabel || (me.canAccessAdmin ? 'مشرف معتمد' : 'مستخدم'),
+      permissions: Array.isArray(me.permissions) ? me.permissions : [],
+      serverVerifiedRole: true
+    };
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify(updated)); } catch (_) {}
+    window.dispatchEvent(new CustomEvent('sekka-auth-change', { detail: updated }));
+    return updated;
+  }
+
+  function saveGoogleSessionFromToken(idToken) {
+    if (!idToken || typeof idToken !== 'string') return null;
+    const payload = decodeJwtPayload(idToken);
     if (!payload || !payload.email || payload.email_verified === false) return null;
     const cfg = loadAuthConfig();
     if (cfg.googleClientId && payload.aud && payload.aud !== cfg.googleClientId) return null;
     const email = String(payload.email).trim().toLowerCase();
-    const role = resolveRole(email);
+    const role = resolveLocalRole(email, null);
     const session = {
       email,
       name: payload.name || email.split('@')[0],
       picture: payload.picture || '',
       sub: payload.sub || '',
+      idToken,
       verifiedByGoogle: true,
-      exp: payload.exp ? payload.exp * 1000 : Date.now() + 8 * 3600 * 1000,
+      serverVerifiedRole: role.isOwner,
+      exp: payload.exp ? payload.exp * 1000 : Date.now() + 3600 * 1000,
       signedInAt: new Date().toISOString(),
       ...role
     };
@@ -210,7 +205,6 @@ window.SekkaAuth = (() => {
     window.dispatchEvent(new CustomEvent('sekka-auth-change', { detail: null }));
   }
 
-  // Handle Official Google OAuth 2.0 Redirect Callback (#id_token=... or ?error=...)
   function handleGoogleOAuthCallback() {
     if (!location.hash) return null;
     const params = new URLSearchParams(location.hash.slice(1));
@@ -228,10 +222,9 @@ window.SekkaAuth = (() => {
       if (expectedNonce && payload?.nonce && payload.nonce !== expectedNonce) {
         return { error: 'nonce_mismatch' };
       }
-      const session = saveGoogleSessionFromPayload(payload);
+      const session = saveGoogleSessionFromToken(idToken);
       history.replaceState(null, '', location.pathname + location.search);
 
-      // If sign-in originated from /admin, automatically return to /admin cleanly!
       const returnTarget = sessionStorage.getItem(RETURN_KEY);
       sessionStorage.removeItem(RETURN_KEY);
       if (session && returnTarget === 'admin' && !/\/admin(\.html)?\/?$/i.test(location.pathname)) {
@@ -244,16 +237,11 @@ window.SekkaAuth = (() => {
     }
   }
 
-  // Official Google OAuth 2.0 Redirect using ONE canonical root redirect_uri
   function startOfficialGoogleRedirect(returnTarget = 'home') {
     const cfg = loadAuthConfig();
-    if (!cfg.googleClientId) {
-      return { ok: false, reason: 'NOT_CONFIGURED' };
-    }
+    if (!cfg.googleClientId) return { ok: false, reason: 'NOT_CONFIGURED' };
     const redirectUri = getCanonicalRootUrl();
-    if (!redirectUri) {
-      return { ok: false, reason: 'LOCAL_FILE_UNSUPPORTED' };
-    }
+    if (!redirectUri) return { ok: false, reason: 'LOCAL_FILE_UNSUPPORTED' };
     const nonce = randomNonce();
     try {
       sessionStorage.setItem(NONCE_KEY, nonce);
@@ -272,7 +260,6 @@ window.SekkaAuth = (() => {
     return { ok: true };
   }
 
-  // Official Google Identity Services (GIS One-Tap + Official Rendered Button — needs ONLY JavaScript Origin!)
   let gisInitializedFor = '';
   let gisListeners = [];
 
@@ -308,8 +295,7 @@ window.SekkaAuth = (() => {
       window.google.accounts.id.initialize({
         client_id: cfg.googleClientId,
         callback: (resp) => {
-          const payload = decodeJwtPayload(resp.credential);
-          const session = saveGoogleSessionFromPayload(payload);
+          const session = saveGoogleSessionFromToken(resp.credential);
           if (session) gisListeners.forEach(fn => { try { fn(session); } catch (_) {} });
         },
         auto_select: false,
@@ -323,12 +309,7 @@ window.SekkaAuth = (() => {
     if (containerEl) {
       containerEl.innerHTML = '';
       const btnCfg = options.compact
-        ? {
-            type: 'icon',
-            theme: 'outline',
-            size: options.size || 'medium',
-            shape: 'circle'
-          }
+        ? { type: 'icon', theme: 'outline', size: options.size || 'medium', shape: 'circle' }
         : {
             type: 'standard',
             theme: 'outline',
@@ -362,8 +343,8 @@ window.SekkaAuth = (() => {
     loadAuthConfig,
     saveAuthConfig,
     isOwnerEmail,
-    resolveRole,
     getSession,
+    updateSessionRoleFromServer,
     signOut,
     handleGoogleOAuthCallback,
     startOfficialGoogleRedirect,

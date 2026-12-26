@@ -1,10 +1,9 @@
 /* ============================================================================
    SEKKA UNIFIED PLATFORM — Public Visitor Website Controller (index.html)
-   - Official Google Sign-In ONLY (zero email/password inputs, zero fake forms)
-   - Completely hides "لوحة التحكم" unless signed in as Owner or Authorized Admin
-   - Real Partner (Restaurant / Supermarket) & Courier registration with real
-     document image uploads & GPS map picker
-   - Dynamic App Download buttons fed by Admin Dashboard -> App Releases
+   - Official Google Sign-In ONLY (syncs Admin/Owner role with Sekka Cloud API)
+   - Completely hides "لوحة التحكم" unless verified Owner or Authorized Admin
+   - 100% Live data from Sekka Cloud API (zero fake counts or demo names)
+   - Submits real Partner & Courier registrations + real photos straight to Cloud DB
    ============================================================================ */
 
 (() => {
@@ -14,43 +13,18 @@
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[c]);
 
-  let state = loadState();
+  let publicState = {
+    controls: window.createEmptySekkaState().appControls,
+    zones: [],
+    metrics: { activePartners: 0, verifiedDrivers: 0, activeZones: 0 }
+  };
   let lang = localStorage.getItem('sekka-lang') || 'ar';
   let activeJourneyIdx = 0;
-  let pickedPartnerLat = 30.0648;
-  let pickedPartnerLng = 31.3350;
+  let pickedPartnerLat = 30.0444;
+  let pickedPartnerLng = 31.2357;
   let partnerPickerHandle = null;
   const partnerUploads = {};
   const driverUploads = {};
-
-  function loadState() {
-    const seed = window.createSekkaSeedState();
-    try {
-      const raw = localStorage.getItem(window.SEKKA_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        return {
-          ...seed,
-          ...parsed,
-          appControls: { ...seed.appControls, ...(parsed.appControls || {}) },
-          appReleases: {
-            partnerApp: { ...seed.appReleases.partnerApp, ...(parsed.appReleases?.partnerApp || {}) },
-            deliveryApp: { ...seed.appReleases.deliveryApp, ...(parsed.appReleases?.deliveryApp || {}) }
-          },
-          websiteConfig: {
-            ...seed.websiteConfig,
-            ...(parsed.websiteConfig || {}),
-            sections: { ...seed.websiteConfig.sections, ...(parsed.websiteConfig?.sections || {}) }
-          }
-        };
-      }
-    } catch (_) {}
-    return seed;
-  }
-
-  function saveState() {
-    try { localStorage.setItem(window.SEKKA_STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
-  }
 
   function toast(msg, kind = 'default') {
     const stack = document.getElementById('toast-stack');
@@ -59,7 +33,32 @@
     el.className = `toast ${kind !== 'default' ? 'toast-' + kind : ''}`;
     el.textContent = msg;
     stack.appendChild(el);
-    setTimeout(() => el.remove(), 3600);
+    setTimeout(() => el.remove(), 3800);
+  }
+
+  // Self-contained image compression to base64 DataURL for fast mobile upload
+  function compressImageFile(file, maxDim = 1000, quality = 0.78) {
+    return new Promise((resolve, reject) => {
+      if (!file) return reject(new Error('NO_FILE'));
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('READ_FAILED'));
+      reader.onload = () => {
+        if (!file.type.startsWith('image/')) return resolve(String(reader.result));
+        const img = new Image();
+        img.onerror = () => resolve(String(reader.result));
+        img.onload = () => {
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    });
   }
 
   // --- Theme & Language ---
@@ -112,7 +111,6 @@
     if (lb) lb.textContent = lang === 'ar' ? 'English (LTR)' : 'العربية (RTL)';
   }
 
-  // --- Drawer Control (الثلاث شرط ☰) ---
   function setDrawerOpen(open) {
     document.body.classList.toggle('drawer-open', open);
     const drawer = document.getElementById('site-drawer');
@@ -121,26 +119,33 @@
     if (btn) btn.setAttribute('aria-expanded', String(open));
   }
 
-  // --- Official Google Sign-In ONLY (Zero email/password fields, Zero Admin link for regular users) ---
+  // --- Official Google Sign-In ONLY ---
   function handleOfficialGoogleClick() {
     const res = window.SekkaAuth.startOfficialGoogleRedirect('home');
     if (!res.ok) {
-      if (res.reason === 'LOCAL_FILE_UNSUPPORTED') {
-        toast('تسجيل دخول Google الرسمي يعمل على رابط الموقع (HTTPS) وليس من ملف محلي.', 'orange');
-      } else {
-        toast('تسجيل الدخول الرسمي بـ Google بانتظار تثبيت معرّف العميل (Client ID) — يمكنك التصفح كزائر الآن.', 'orange');
-      }
+      toast('تسجيل الدخول الرسمي بـ Google يعمل عبر رابط الموقع (HTTPS).', 'orange');
     }
+  }
+
+  async function afterGoogleSignIn(s) {
+    const synced = await window.SekkaApi.syncCurrentUserRole();
+    const cur = synced || s;
+    renderAuthUi();
+    toast(
+      cur?.canAccessAdmin
+        ? `أهلاً بك يا ${cur.name} — افتح القائمة (☰) للدخول إلى لوحة التحكم`
+        : `أهلاً بك يا ${cur?.name || ''}`,
+      'success'
+    );
   }
 
   function renderAuthUi() {
     const session = window.SekkaAuth.getSession();
-    const hasClientId = Boolean(window.SekkaAuth.loadAuthConfig().googleClientId);
     const headerSlot = document.getElementById('header-auth-slot');
     const drawerSlot = document.getElementById('drawer-auth-slot');
     const adminSlot = document.getElementById('drawer-admin-slot');
 
-    // CRITICAL: Completely empty for guests & ordinary signed-in users!
+    // CRITICAL: Always empty for guests & ordinary users!
     if (adminSlot) adminSlot.innerHTML = '';
 
     if (!session) {
@@ -152,19 +157,11 @@
           </button>`;
         const fallbackBtn = headerSlot.querySelector('#header-google-btn');
         fallbackBtn.addEventListener('click', handleOfficialGoogleClick);
-        if (hasClientId) {
-          const isNarrow = window.innerWidth < 640;
-          window.SekkaAuth.mountOfficialGoogleButton(
-            headerSlot.querySelector('#header-gis-slot'),
-            (s) => {
-              renderAuthUi();
-              toast(s.canAccessAdmin ? `أهلاً بك يا ${s.name} — افتح القائمة (☰) للدخول إلى لوحة التحكم` : `أهلاً بك يا ${s.name}`, 'success');
-            },
-            { compact: isNarrow, size: 'medium', enableOneTap: true }
-          ).then((mounted) => {
-            if (mounted) fallbackBtn.hidden = true;
-          });
-        }
+        window.SekkaAuth.mountOfficialGoogleButton(
+          headerSlot.querySelector('#header-gis-slot'),
+          afterGoogleSignIn,
+          { compact: window.innerWidth < 640, size: 'medium', enableOneTap: true }
+        ).then((mounted) => { if (mounted) fallbackBtn.hidden = true; });
       }
       if (drawerSlot) {
         drawerSlot.innerHTML = `
@@ -173,24 +170,17 @@
           <div id="drawer-gis-btn-slot" style="display:flex;justify-content:center;min-block-size:42px;"></div>
           <button type="button" class="btn-google" id="drawer-google-btn" style="inline-size:100%;">
             ${window.SekkaAuth.GOOGLE_ICON_SVG}
-            <span>${hasClientId ? 'فتح صفحة Google الرسمية' : 'المتابعة بحساب Google'}</span>
+            <span>فتح صفحة Google الرسمية</span>
           </button>`;
-        const drawerBtn = drawerSlot.querySelector('#drawer-google-btn');
-        drawerBtn.addEventListener('click', () => {
+        drawerSlot.querySelector('#drawer-google-btn').addEventListener('click', () => {
           setDrawerOpen(false);
           handleOfficialGoogleClick();
         });
-        if (hasClientId) {
-          window.SekkaAuth.mountOfficialGoogleButton(
-            drawerSlot.querySelector('#drawer-gis-btn-slot'),
-            (s) => {
-              setDrawerOpen(false);
-              renderAuthUi();
-              toast(s.canAccessAdmin ? `أهلاً بك يا ${s.name} — تم تفعيل لوحة التحكم في القائمة (☰)` : `أهلاً بك يا ${s.name}`, 'success');
-            },
-            { size: 'large', width: 260, enableOneTap: false }
-          );
-        }
+        window.SekkaAuth.mountOfficialGoogleButton(
+          drawerSlot.querySelector('#drawer-gis-btn-slot'),
+          (s) => { setDrawerOpen(false); afterGoogleSignIn(s); },
+          { size: 'large', width: 260, enableOneTap: false }
+        );
       }
     } else {
       const initial = esc((session.name || 'U').trim().charAt(0).toUpperCase());
@@ -225,7 +215,7 @@
         });
       }
 
-      // ONLY inject "لوحة التحكم" into the drawer if verified Owner OR Owner-authorized Admin!
+      // ONLY inject "لوحة التحكم" if verified Owner or Owner-authorized Admin!
       if (adminSlot && session.canAccessAdmin) {
         adminSlot.innerHTML = `
           <div class="drawer-section">
@@ -240,11 +230,34 @@
     }
   }
 
-  // --- Dynamic App Downloads Section ---
+  // --- Load Live Public Config from Sekka Cloud API ---
+  async function loadPublicConfig() {
+    try {
+      const res = await window.SekkaApi.publicCall('public_config');
+      if (res.controls) {
+        const empty = window.createEmptySekkaState().appControls;
+        publicState.controls = {
+          ...empty,
+          ...res.controls,
+          website_cms: { ...empty.website_cms, ...(res.controls.website_cms || {}) },
+          app_releases: {
+            partnerApp: { ...empty.app_releases.partnerApp, ...(res.controls.app_releases?.partnerApp || {}) },
+            deliveryApp: { ...empty.app_releases.deliveryApp, ...(res.controls.app_releases?.deliveryApp || {}) }
+          }
+        };
+      }
+      if (Array.isArray(res.zones)) publicState.zones = res.zones;
+      if (res.metrics) publicState.metrics = res.metrics;
+    } catch (_) {
+      // Keep clean zeroed defaults if offline
+    }
+    applyCmsConfig();
+  }
+
   function renderDownloadsSection() {
     const grid = document.getElementById('public-downloads-grid');
     if (!grid) return;
-    const rel = state.appReleases || {};
+    const rel = publicState.controls.app_releases || {};
     const cards = [
       { key: 'partnerApp', badge: 'للمطاعم والسوبر ماركت', btnClass: 'btn-primary', iconClass: '', data: rel.partnerApp },
       { key: 'deliveryApp', badge: 'لمندوبي التوصيل', btnClass: 'btn-orange', iconClass: 'orange', data: rel.deliveryApp }
@@ -269,16 +282,16 @@
             <h3 style="font-size:1.12rem;margin-top:0.25rem;">${esc(app.name)}</h3>
           </div>
         </div>
-        <p style="font-size:0.9rem;color:var(--text-muted);line-height:1.65;">${esc(app.notes)}</p>
+        ${app.changelog ? `<p style="font-size:0.9rem;color:var(--text-muted);line-height:1.65;">${esc(app.changelog)}</p>` : ''}
         <div style="display:flex;flex-wrap:wrap;gap:0.5rem;font-size:0.78rem;color:var(--text-muted);font-weight:700;">
-          <span class="badge badge-neutral num">الإصدار ${esc(app.version)}</span>
-          <span class="badge badge-neutral num">${esc(app.sizeLabel || 'APK')}</span>
-          <span class="badge badge-neutral">${esc(app.platform || 'Android')}</span>
+          <span class="badge badge-neutral num">الإصدار ${esc(app.version || '1.0.0')}</span>
+          ${app.sizeLabel ? `<span class="badge badge-neutral num">${esc(app.sizeLabel)}</span>` : ''}
+          <span class="badge badge-neutral">Android</span>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:0.65rem;padding-top:0.25rem;">
           ${hasDirect
             ? `<a href="${esc(href)}" download="${esc(app.fileName || 'sekka-app.apk')}" target="_blank" rel="noopener" class="btn ${c.btnClass} btn-sm">تنزيل التطبيق الآن</a>`
-            : `<button type="button" class="btn ${c.btnClass} btn-sm" data-download-soon="${esc(app.name)}">تنزيل التطبيق (${esc(app.version)})</button>`}
+            : `<button type="button" class="btn ${c.btnClass} btn-sm" data-download-soon="${esc(app.name)}">سيتم إتاحة رابط التنزيل قريباً</button>`}
           ${app.storeUrl && app.downloadUrl ? `<a href="${esc(app.storeUrl)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">رابط المتجر</a>` : ''}
         </div>
       </article>`;
@@ -286,40 +299,47 @@
 
     grid.querySelectorAll('[data-download-soon]').forEach(btn => {
       btn.addEventListener('click', () => {
-        toast(`جاري تجهيز رابط التنزيل المباشر لـ «${btn.dataset.downloadSoon}» — يمكن رفعه وتحديثه من لوحة التحكم.`, 'orange');
+        toast(`سيتم نشر رابط تنزيل «${btn.dataset.downloadSoon}» قريباً من الإدارة.`, 'orange');
       });
     });
   }
 
-  // --- Apply Live Website CMS Settings ---
+  const DEFAULT_FAQS = [
+    { q: 'كيف أسجّل مطعمي أو السوبر ماركت في منظومة سِكّة؟', a: 'اضغط «سجّل مطعمك أو السوبر ماركت»، ارفع صور المستندات المطلوبة وحدد موقع الفرع على الخريطة ليتم مراجعة طلبك وتفعيله.' },
+    { q: 'ما هي المستندات المطلوبة للانضمام كمندوب توصيل؟', a: 'صورة شخصية واضحة، صورة البطاقة الشخصية (وجه وظهر)، رخصة القيادة (وجه وظهر)، ورخصة المركبة (وجه وظهر).' },
+    { q: 'كيف أتابع الطلبات وأضمن أمان التسليم؟', a: 'تعتمد سِكّة على تتبع مباشر على الخريطة وتحقق مزدوج بأكواد الاستلام والتسليم لضمان وصول كل طلب بأمان.' }
+  ];
+
   function applyCmsConfig() {
-    const cms = state.websiteConfig;
-    const isMaint = Boolean(cms.maintenanceMode) || state.appControls?.websiteEnabled === false;
+    const ac = publicState.controls;
+    const cms = ac.website_cms || {};
+    const isMaint = ac.website_enabled === false;
     const mainEl = document.getElementById('top');
     const maintEl = document.getElementById('maintenance-screen');
     if (maintEl && mainEl) {
       maintEl.hidden = !isMaint;
       mainEl.hidden = isMaint;
     }
+    const maintTxt = document.getElementById('cms-maint-msg');
+    if (maintTxt && ac.maintenance_message_ar) maintTxt.textContent = ac.maintenance_message_ar;
 
     const ann = document.getElementById('site-announcement');
     const annText = document.getElementById('site-announcement-text');
     if (ann && annText) {
-      ann.hidden = !cms.announcementEnabled || !cms.announcementText;
-      annText.textContent = cms.announcementText || '';
+      ann.hidden = !ac.announcement_enabled || !ac.announcement_text_ar;
+      annText.textContent = ac.announcement_text_ar || '';
     }
 
-    const setText = (id, val) => { const el = document.getElementById(id); if (el && val != null) el.textContent = val; };
-    setText('cms-hero-a', cms.heroTitleA);
-    setText('cms-hero-b', cms.heroTitleB);
-    setText('cms-hero-lead', cms.heroLead);
-    setText('cms-support-phone', cms.supportPhone);
-    setText('cms-support-email', cms.supportEmail);
+    const setText = (id, val) => { const el = document.getElementById(id); if (el && val !== undefined && val !== null && val !== '') el.textContent = val; };
+    if (cms.heroTitle) setText('cms-hero-a', cms.heroTitle);
+    if (cms.heroBadge) setText('cms-hero-b', cms.heroBadge);
+    if (cms.heroSubtitle) setText('cms-hero-lead', cms.heroSubtitle);
+    setText('cms-support-phone', cms.supportPhone || '—');
+    setText('cms-support-email', cms.supportWhatsapp || '—');
 
-    const activeBranches = (state.partners || []).filter(p => p.is_active).reduce((s, p) => s + (p.branches?.filter(b => b.is_active).length || 1), 0);
-    setText('pub-stat-partners', activeBranches);
-    setText('pub-stat-drivers', (state.drivers || []).filter(d => d.account_status === 'approved').length);
-    setText('pub-stat-zones', (state.zones || []).filter(z => z.active).length);
+    document.getElementById('pub-stat-partners').textContent = String(publicState.metrics.activePartners || 0);
+    document.getElementById('pub-stat-drivers').textContent = String(publicState.metrics.verifiedDrivers || 0);
+    document.getElementById('pub-stat-zones').textContent = String(publicState.metrics.activeZones || 0);
 
     for (const [key, visible] of Object.entries(cms.sections || {})) {
       const sec = document.getElementById(key);
@@ -327,11 +347,15 @@
     }
 
     const cov = document.getElementById('cms-coverage-list');
-    if (cov) cov.innerHTML = (cms.coverageAreas || []).map(a => `<li>${esc(a)}</li>`).join('');
+    if (cov) {
+      cov.innerHTML = publicState.zones.length
+        ? publicState.zones.map(z => `<li>${esc(z.name_ar)} ${z.city_ar ? '— ' + esc(z.city_ar) : ''}</li>`).join('')
+        : `<li>سيتم إعلان مناطق التغطية فور التفعيل</li>`;
+    }
 
     const faqList = document.getElementById('cms-faq-list');
     if (faqList) {
-      faqList.innerHTML = (cms.faqs || []).map((f, i) => `
+      faqList.innerHTML = DEFAULT_FAQS.map((f, i) => `
         <details ${i === 0 ? 'open' : ''}>
           <summary>${esc(f.q)}</summary>
           <p>${esc(f.a)}</p>
@@ -368,7 +392,6 @@
     rail.querySelectorAll('.journey-step-btn').forEach(btn => btn.addEventListener('click', () => { activeJourneyIdx = Number(btn.dataset.jidx); renderJourney(); }));
   }
 
-  // --- Real Photo Upload Wiring ---
   function wireUploadGrid(gridEl, targetMap) {
     if (!gridEl) return;
     gridEl.querySelectorAll('input[type="file"]').forEach((input) => {
@@ -379,15 +402,13 @@
         const thumb = slot?.querySelector(`[data-thumb="${key}"]`);
         if (!file) return;
         try {
-          const dataUrl = await window.compressImageFile(file, 900, 0.78);
+          const dataUrl = await compressImageFile(file, 1000, 0.78);
           targetMap[key] = dataUrl;
           slot?.classList.add('has-file');
           if (thumb) {
-            if (file.type.startsWith('image/')) {
-              thumb.innerHTML = `<img src="${dataUrl}" alt="${esc(key)}">`;
-            } else {
-              thumb.innerHTML = `<span style="color:var(--green-text);font-weight:800;">✓ ${esc(file.name)}</span>`;
-            }
+            thumb.innerHTML = file.type.startsWith('image/')
+              ? `<img src="${dataUrl}" alt="${esc(key)}">`
+              : `<span style="color:var(--green-text);font-weight:800;">✓ ${esc(file.name)}</span>`;
           }
         } catch (_) {
           toast('تعذّر قراءة الملف المرفق، جرّب صورة أخرى.', 'error');
@@ -398,23 +419,16 @@
 
   function populateZoneSelect(selectEl) {
     if (!selectEl) return;
-    const zones = state.zones || [];
-    selectEl.innerHTML = zones.map(z => `<option value="${esc(z.id)}">${esc(z.name)} ${z.active ? '' : '(قريباً)'}</option>`).join('');
+    if (!publicState.zones.length) {
+      selectEl.innerHTML = `<option value="">سيتم التحديد أثناء المراجعة</option>`;
+      return;
+    }
+    selectEl.innerHTML = publicState.zones.map(z => `<option value="${esc(z.id)}">${esc(z.name_ar)}</option>`).join('');
   }
 
   function openPartnerModal() {
     populateZoneSelect(document.getElementById('pr-zone'));
-    const allowed = state.websiteConfig.allowPartnerSignup !== false;
-    const notice = document.getElementById('partner-paused-notice');
-    const submitBtn = document.getElementById('pr-submit-btn');
-    if (notice && submitBtn) {
-      notice.hidden = allowed;
-      notice.textContent = 'استقبال طلبات تسجيل المطاعم والسوبر ماركت متوقف مؤقتاً من قِبل الإدارة.';
-      submitBtn.disabled = !allowed;
-    }
-    const dlg = document.getElementById('partner-register-modal');
-    dlg.showModal();
-    // Mount real interactive location picker map inside modal
+    document.getElementById('partner-register-modal').showModal();
     setTimeout(async () => {
       if (partnerPickerHandle) { partnerPickerHandle.destroy(); partnerPickerHandle = null; }
       partnerPickerHandle = await window.SekkaMap.mountLocationPicker(
@@ -433,28 +447,7 @@
 
   function openDriverModal() {
     populateZoneSelect(document.getElementById('dr-zone'));
-    const allowed = state.websiteConfig.allowDriverSignup !== false;
-    const notice = document.getElementById('driver-paused-notice');
-    const submitBtn = document.getElementById('dr-submit-btn');
-    if (notice && submitBtn) {
-      notice.hidden = allowed;
-      notice.textContent = 'استقبال طلبات انضمام المناديب الجدد متوقف مؤقتاً من قِبل الإدارة.';
-      submitBtn.disabled = !allowed;
-    }
     document.getElementById('driver-register-modal').showModal();
-  }
-
-  // Fallback for browsers without <dialog closedby="any">
-  if (!('closedBy' in HTMLDialogElement.prototype)) {
-    const outside = (e, d) => {
-      const r = d.getBoundingClientRect();
-      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-    };
-    document.querySelectorAll('dialog[closedby="any"]').forEach((d) => {
-      let downOut = false;
-      d.addEventListener('pointerdown', (e) => { downOut = outside(e, d); });
-      d.addEventListener('pointerup', (e) => { if (downOut && outside(e, d)) d.close(); });
-    });
   }
 
   document.addEventListener('DOMContentLoaded', () => {
@@ -463,26 +456,24 @@
     applyCmsConfig();
     renderJourney();
     renderAuthUi();
+    loadPublicConfig();
+
     if (cbSession?.error) {
-      toast('لم يكتمل تسجيل الدخول عبر Google — تأكد من مطابقة الرابط في Google Cloud Console.', 'error');
+      toast('لم يكتمل تسجيل الدخول عبر Google — حاول مرة أخرى.', 'error');
     } else if (cbSession?.name) {
-      toast(`أهلاً بك يا ${cbSession.name} — تم تسجيل دخولك بحساب Google بنجاح`, 'success');
+      afterGoogleSignIn(cbSession);
+    } else if (window.SekkaAuth.getSession()) {
+      window.SekkaApi.syncCurrentUserRole().then(() => renderAuthUi());
     }
 
-    window.addEventListener('storage', (e) => {
-      if (e.key === window.SEKKA_STORAGE_KEY) { state = loadState(); applyCmsConfig(); }
-      if (e.key === 'sekka-google-oauth-session-v3' || e.key === window.SEKKA_STORAGE_KEY) renderAuthUi();
-    });
     window.addEventListener('sekka-auth-change', renderAuthUi);
 
-    // 3-Line Drawer
     document.getElementById('open-drawer-btn')?.addEventListener('click', () => setDrawerOpen(true));
     document.getElementById('close-drawer-btn')?.addEventListener('click', () => setDrawerOpen(false));
     document.getElementById('drawer-backdrop')?.addEventListener('click', () => setDrawerOpen(false));
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setDrawerOpen(false); });
     document.querySelectorAll('[data-drawer-close]').forEach(el => el.addEventListener('click', () => setDrawerOpen(false)));
 
-    // Ecosystem Tabs
     document.querySelectorAll('[data-eco-tab]').forEach(btn => {
       btn.addEventListener('click', () => {
         const target = btn.dataset.ecoTab;
@@ -492,118 +483,80 @@
       });
     });
 
-    // Theme & Language
     document.getElementById('pub-theme-btn')?.addEventListener('click', toggleTheme);
     document.getElementById('drawer-theme-btn')?.addEventListener('click', toggleTheme);
     document.getElementById('drawer-lang-btn')?.addEventListener('click', () => applyLang(lang === 'ar' ? 'en' : 'ar'));
 
-    // Registration Triggers
     ['hero-partner-cta', 'eco-partner-register-btn', 'banner-partner-btn'].forEach(id => document.getElementById(id)?.addEventListener('click', openPartnerModal));
     ['hero-driver-cta', 'eco-driver-register-btn', 'banner-driver-btn'].forEach(id => document.getElementById(id)?.addEventListener('click', openDriverModal));
     document.getElementById('drawer-reg-partner')?.addEventListener('click', () => { setDrawerOpen(false); openPartnerModal(); });
     document.getElementById('drawer-reg-driver')?.addEventListener('click', () => { setDrawerOpen(false); openDriverModal(); });
 
-    // Real Document Upload Grids
     wireUploadGrid(document.getElementById('partner-upload-grid'), partnerUploads);
     wireUploadGrid(document.getElementById('driver-upload-grid'), driverUploads);
 
     document.getElementById('pr-cancel-btn')?.addEventListener('click', () => document.getElementById('partner-register-modal').close());
     document.getElementById('dr-cancel-btn')?.addEventListener('click', () => document.getElementById('driver-register-modal').close());
 
-    // Submit Real Partner (Restaurant / Supermarket) Registration
-    document.getElementById('partner-register-form')?.addEventListener('submit', (e) => {
+    // Submit REAL Partner Registration straight to Sekka Cloud DB + Storage!
+    document.getElementById('partner-register-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const type = document.getElementById('pr-type').value;
-      const name = document.getElementById('pr-name').value.trim();
-      const cat = document.getElementById('pr-cat').value.trim();
-      const owner = document.getElementById('pr-owner').value.trim();
-      const phone = document.getElementById('pr-phone').value.trim();
-      const zoneId = document.getElementById('pr-zone').value;
-      const branchName = document.getElementById('pr-branch-name').value.trim();
-      const addr = document.getElementById('pr-address').value.trim();
-
-      const fallbackImg = (label) => window.makeSampleDocSvg(label, name, '#673B91');
-      const id = 'prt-' + Date.now();
-      state.partners.unshift({
-        id,
-        type,
-        name_ar: name,
-        category_ar: cat,
-        owner_name: owner,
-        phone,
-        logo_url: partnerUploads.storefront_photo || fallbackImg('صورة الواجهة'),
-        verification_status: 'PENDING_REVIEW',
-        is_active: false,
-        admin_notes: '',
-        internal_notes: 'طلب جديد مرفق بالصور والمستندات الرسمية من الموقع.',
-        documents: {
-          commercial_register: { status: 'UPLOADED_PENDING_REVIEW', url: partnerUploads.commercial_register || fallbackImg('السجل التجاري') },
-          tax_card:            { status: 'UPLOADED_PENDING_REVIEW', url: partnerUploads.tax_card || fallbackImg('البطاقة الضريبية') },
-          activity_license:    { status: 'UPLOADED_PENDING_REVIEW', url: partnerUploads.activity_license || fallbackImg('رخصة النشاط') },
-          storefront_photo:    { status: 'UPLOADED_PENDING_REVIEW', url: partnerUploads.storefront_photo || fallbackImg('صورة الواجهة') }
-        },
-        branches: [
-          { id: 'br-' + Date.now(), name_ar: branchName, address_ar: addr, phone, lat: pickedPartnerLat, lng: pickedPartnerLng, zone_id: zoneId, hours: '10 ص – 2 ص', is_active: false }
-        ],
-        created_at: new Date().toISOString()
-      });
-      state.auditLog.unshift({ id: 'aud-' + Date.now(), actor: 'الموقع العام', scope: type === 'supermarket' ? 'السوبر ماركت' : 'المطاعم', action: 'طلب تسجيل جديد بالمستندات', target: name, note: '4 مستندات وصور مرفقة للمراجعة', at: new Date().toISOString() });
-      saveState();
-      e.target.reset();
-      document.querySelectorAll('#partner-upload-grid .upload-slot').forEach(s => s.classList.remove('has-file'));
-      document.querySelectorAll('#partner-upload-grid .upload-thumb').forEach(t => t.textContent = 'اضغط لرفع صورة');
-      Object.keys(partnerUploads).forEach(k => delete partnerUploads[k]);
-      document.getElementById('partner-register-modal').close();
-      toast(`تم إرسال طلب تسجيل «${name}» ومستنداته بنجاح — سيتم المراجعة والتواصل معك قريباً!`, 'success');
+      const btn = document.getElementById('pr-submit-btn');
+      if (btn) { btn.disabled = true; btn.textContent = 'جاري رفع المستندات وإرسال الطلب...'; }
+      try {
+        await window.SekkaApi.publicCall('submit_application', {
+          applicant_type: document.getElementById('pr-type').value === 'supermarket' ? 'supermarket' : 'restaurant',
+          business_name: document.getElementById('pr-name').value.trim(),
+          category_ar: document.getElementById('pr-cat').value.trim(),
+          full_name: document.getElementById('pr-owner').value.trim(),
+          phone: document.getElementById('pr-phone').value.trim(),
+          zone_id: document.getElementById('pr-zone').value || null,
+          branch_name: document.getElementById('pr-branch-name').value.trim(),
+          address_ar: document.getElementById('pr-address').value.trim(),
+          latitude: pickedPartnerLat,
+          longitude: pickedPartnerLng,
+          files: partnerUploads
+        });
+        e.target.reset();
+        document.querySelectorAll('#partner-upload-grid .upload-slot').forEach(s => s.classList.remove('has-file'));
+        document.querySelectorAll('#partner-upload-grid .upload-thumb').forEach(t => t.textContent = 'اضغط لرفع صورة');
+        Object.keys(partnerUploads).forEach(k => delete partnerUploads[k]);
+        document.getElementById('partner-register-modal').close();
+        toast('تم إرسال طلبك ومستنداتك بنجاح إلى إدارة سِكّة للمراجعة ✓', 'success');
+      } catch (err) {
+        toast('تعذر إرسال الطلب الآن: ' + err.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'إرسال الطلب والمستندات للمراجعة'; }
+      }
     });
 
-    // Submit Real Courier Registration (with all 7 photos!)
-    document.getElementById('driver-register-form')?.addEventListener('submit', (e) => {
+    // Submit REAL Courier Registration straight to Sekka Cloud DB + Storage!
+    document.getElementById('driver-register-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const name = document.getElementById('dr-name').value.trim();
-      const phone = document.getElementById('dr-phone').value.trim();
-      const vtype = document.getElementById('dr-vtype').value;
-      const vmodel = document.getElementById('dr-vmodel').value.trim();
-      const plate = document.getElementById('dr-plate').value.trim();
-      const zoneId = document.getElementById('dr-zone').value;
-      const z = (state.zones || []).find(x => x.id === zoneId);
-      const centerLat = z?.polygon?.[0]?.[0] || 30.072;
-      const centerLng = z?.polygon?.[0]?.[1] || 31.340;
-      const fallbackImg = (label) => window.makeSampleDocSvg(label, name, '#F47A26');
-
-      state.drivers.unshift({
-        id: 'drv-' + Date.now(),
-        full_name: name,
-        phone,
-        vehicle_type: vtype,
-        vehicle_model: vmodel,
-        vehicle_plate: plate,
-        zone_id: zoneId,
-        account_status: 'pending',
-        verification_status: 'pending',
-        availability_status: 'offline',
-        rating: 0,
-        completed_today: 0,
-        lat: centerLat,
-        lng: centerLng,
-        documents: {
-          personal_photo:        { status: 'pending', url: driverUploads.personal_photo || fallbackImg('صورة شخصية') },
-          national_id_front:     { status: 'pending', url: driverUploads.national_id_front || fallbackImg('البطاقة (وجه)') },
-          national_id_back:      { status: 'pending', url: driverUploads.national_id_back || fallbackImg('البطاقة (ظهر)') },
-          driving_license_front: { status: 'pending', url: driverUploads.driving_license_front || fallbackImg('رخصة القيادة (وجه)') },
-          driving_license_back:  { status: 'pending', url: driverUploads.driving_license_back || fallbackImg('رخصة القيادة (ظهر)') },
-          vehicle_license_front: { status: 'pending', url: driverUploads.vehicle_license_front || fallbackImg('رخصة المركبة (وجه)') },
-          vehicle_license_back:  { status: 'pending', url: driverUploads.vehicle_license_back || fallbackImg('رخصة المركبة (ظهر)') }
-        }
-      });
-      state.auditLog.unshift({ id: 'aud-' + Date.now(), actor: 'الموقع العام', scope: 'المناديب', action: 'طلب انضمام مندوب بالمستندات', target: name, note: '7 صور ومستندات مرفقة (وجه وظهر)', at: new Date().toISOString() });
-      saveState();
-      e.target.reset();
-      document.querySelectorAll('#driver-upload-grid .upload-slot').forEach(s => s.classList.remove('has-file'));
-      document.querySelectorAll('#driver-upload-grid .upload-thumb').forEach(t => t.textContent = 'اضغط لرفع صورة');
-      Object.keys(driverUploads).forEach(k => delete driverUploads[k]);
-      document.getElementById('driver-register-modal').close();
-      toast(`تم استلام طلبك يا ${name} مع كامل الأوراق والصور — جاري المراجعة!`, 'success');
+      const btn = document.getElementById('dr-submit-btn');
+      if (btn) { btn.disabled = true; btn.textContent = 'جاري رفع الصور والمستندات...'; }
+      try {
+        await window.SekkaApi.publicCall('submit_application', {
+          applicant_type: 'driver',
+          full_name: document.getElementById('dr-name').value.trim(),
+          phone: document.getElementById('dr-phone').value.trim(),
+          vehicle_type: document.getElementById('dr-vtype').value,
+          vehicle_model: document.getElementById('dr-vmodel').value.trim(),
+          vehicle_plate: document.getElementById('dr-plate').value.trim(),
+          zone_id: document.getElementById('dr-zone').value || null,
+          files: driverUploads
+        });
+        e.target.reset();
+        document.querySelectorAll('#driver-upload-grid .upload-slot').forEach(s => s.classList.remove('has-file'));
+        document.querySelectorAll('#driver-upload-grid .upload-thumb').forEach(t => t.textContent = 'اضغط لرفع صورة');
+        Object.keys(driverUploads).forEach(k => delete driverUploads[k]);
+        document.getElementById('driver-register-modal').close();
+        toast('تم إرسال طلبك وكامل صور المستندات لإدارة سِكّة بنجاح ✓', 'success');
+      } catch (err) {
+        toast('تعذر إرسال الطلب الآن: ' + err.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'إرسال طلب المندوب بالمستندات'; }
+      }
     });
   });
 })();

@@ -18,8 +18,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles/tokens.css?v=20261226b">
-  <link rel="stylesheet" href="styles/main.css?v=20261226b">
+  <link rel="stylesheet" href="styles/tokens.css?v=20261226c">
+  <link rel="stylesheet" href="styles/main.css?v=20261226c">
 </head>
 <body>
   <!-- Dynamic Announcement Bar (controlled by Owner CMS) -->
@@ -121,7 +121,7 @@
       <img src="assets/sekka-logo.webp" alt="سِكّة" style="inline-size:4.5rem;block-size:4.5rem;border-radius:16px;">
       <span class="badge badge-orange">تحديثات جارية</span>
       <h1>الموقع في وضع الصيانة المؤقتة</h1>
-      <p style="color:var(--text-muted);">نعمل حالياً على تحسين خدمات منظومة سِكّة وسنعود للعمل خلال دقائق.</p>
+      <p id="cms-maint-msg" style="color:var(--text-muted);">نعمل حالياً على تحسين خدمات منظومة سِكّة وسنعود للعمل خلال دقائق.</p>
     </div>
   </section>
 
@@ -145,15 +145,15 @@
           </div>
           <div class="hero-metrics">
             <div class="hero-metric">
-              <strong class="num" id="pub-stat-partners">5</strong>
+              <strong class="num" id="pub-stat-partners">0</strong>
               <span data-i18n="metricPartners">فروع ومطاعم ومتاجر نشطة</span>
             </div>
             <div class="hero-metric">
-              <strong class="num" id="pub-stat-drivers">3</strong>
+              <strong class="num" id="pub-stat-drivers">0</strong>
               <span data-i18n="metricDrivers">مناديب موثّقون</span>
             </div>
             <div class="hero-metric">
-              <strong class="num" id="pub-stat-zones">2</strong>
+              <strong class="num" id="pub-stat-zones">0</strong>
               <span data-i18n="metricZones">مناطق تشغيل نشطة</span>
             </div>
           </div>
@@ -360,8 +360,8 @@
         <div>
           <h4>تواصل معنا</h4>
           <ul class="footer-links">
-            <li>الهاتف: <span class="num" dir="ltr" id="cms-support-phone">010-2000-7352</span></li>
-            <li>البريد: <span dir="ltr" id="cms-support-email">support@sekka-eg.com</span></li>
+            <li>الهاتف: <span class="num" dir="ltr" id="cms-support-phone">—</span></li>
+            <li>واتساب: <span dir="ltr" id="cms-support-email">—</span></li>
             <li><a href="#faq">الأسئلة الشائعة</a></li>
           </ul>
         </div>
@@ -558,9 +558,10 @@
 
   <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="js/data.js?v=20261226b"></script>
-  <script src="js/auth.js?v=20261226b"></script>
-  <script src="js/map-zones.js?v=20261226b"></script>
-  <script src="js/site.js?v=20261226b"></script>
+  <script src="js/data.js?v=20261226c"></script>
+  <script src="js/auth.js?v=20261226c"></script>
+  <script src="js/api.js?v=20261226c"></script>
+  <script src="js/map-zones.js?v=20261226c"></script>
+  <script src="js/site.js?v=20261226c"></script>
 </body>
 </html>

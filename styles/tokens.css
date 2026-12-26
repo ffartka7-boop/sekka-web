@@ -415,7 +415,8 @@ code {
   filter: brightness(0.95);
 }
 
-.icon-btn {
+.icon-btn,
+.btn-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -428,12 +429,14 @@ code {
   transition: background-color 0.15s ease, border-color 0.15s ease;
   position: relative;
 }
-.icon-btn:hover {
+.icon-btn:hover,
+.btn-icon:hover {
   background: var(--surface-alt);
   border-color: var(--border);
 }
 
-.icon-btn .badge-dot {
+.icon-btn .badge-dot,
+.btn-icon .badge-dot {
   position: absolute;
   inset-block-start: 6px;
   inset-inline-end: 6px;
@@ -464,7 +467,8 @@ code {
 .badge-red    { background: var(--red-bg); color: var(--red-text); }
 .badge-blue   { background: var(--blue-bg); color: var(--blue-text); }
 .badge-amber  { background: var(--amber-bg); color: var(--amber-text); }
-.badge-neutral { background: var(--surface-alt); color: var(--text-muted); }
+.badge-neutral,
+.badge-muted  { background: var(--surface-alt); color: var(--text-muted); }
 
 /* Native Form Controls */
 .field {
