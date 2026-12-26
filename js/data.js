@@ -5,19 +5,33 @@
    ============================================================================ */
 
 window.SEKKA_ORDER_STATUS_META = {
-  SEARCHING_FOR_DRIVER:       { labelAr: 'بانتظار مندوب',         badge: 'orange' },
-  SEARCHING_DRIVER:           { labelAr: 'بانتظار مندوب',         badge: 'orange' },
-  ACCEPTED:                   { labelAr: 'تم قبول الطلب',         badge: 'purple' },
-  DRIVER_ACCEPTED:            { labelAr: 'تم قبول الطلب',         badge: 'purple' },
-  DRIVER_HEADING_TO_RESTAURANT:{ labelAr: 'المندوب في الطريق للمتجر', badge: 'blue' },
-  DRIVER_ARRIVED_AT_RESTAURANT:{ labelAr: 'وصل المندوب للمتجر',    badge: 'blue' },
-  DRIVER_ARRIVED_RESTAURANT:  { labelAr: 'وصل المندوب للمتجر',    badge: 'blue' },
-  PICKED_UP:                  { labelAr: 'تم استلام الطلب',       badge: 'blue' },
-  DRIVER_HEADING_TO_CUSTOMER: { labelAr: 'في الطريق للعميل',      badge: 'purple' },
-  HEADING_TO_CUSTOMER:        { labelAr: 'في الطريق للعميل',      badge: 'purple' },
-  DELIVERED:                  { labelAr: 'تم التسليم',            badge: 'green'  },
-  COMPLETED:                  { labelAr: 'مكتمل',                 badge: 'green'  },
-  CANCELLED:                  { labelAr: 'ملغي',                  badge: 'red'    }
+  SEARCHING_FOR_DRIVER:         { labelAr: 'بانتظار مندوب',           badge: 'orange' },
+  SEARCHING_DRIVER:             { labelAr: 'بانتظار مندوب',           badge: 'orange' },
+  ACCEPTED:                     { labelAr: 'تم قبول الطلب',           badge: 'purple' },
+  DRIVER_ACCEPTED:              { labelAr: 'تم قبول الطلب',           badge: 'purple' },
+  DRIVER_HEADING_TO_RESTAURANT: { labelAr: 'في الطريق للمطعم',        badge: 'blue'   },
+  DRIVER_ARRIVED_AT_RESTAURANT: { labelAr: 'وصل المندوب للمطعم',      badge: 'blue'   },
+  DRIVER_ARRIVED_RESTAURANT:    { labelAr: 'وصل المندوب للمطعم',      badge: 'blue'   },
+  PICKED_UP:                    { labelAr: 'تم الاستلام من المطعم',   badge: 'blue'   },
+  DRIVER_HEADING_TO_CUSTOMER:   { labelAr: 'في الطريق للعميل',        badge: 'purple' },
+  HEADING_TO_CUSTOMER:          { labelAr: 'في الطريق للعميل',        badge: 'purple' },
+  DELIVERED:                    { labelAr: 'تم التسليم',              badge: 'green'  },
+  COMPLETED:                    { labelAr: 'مكتمل',                   badge: 'green'  },
+  CANCELLED:                    { labelAr: 'ملغي',                    badge: 'red'    }
+};
+
+window.SEKKA_NEXT_ORDER_STATUS = {
+  SEARCHING_FOR_DRIVER:         ['ACCEPTED', 'CANCELLED'],
+  SEARCHING_DRIVER:             ['ACCEPTED', 'CANCELLED'],
+  ACCEPTED:                     ['DRIVER_HEADING_TO_RESTAURANT', 'CANCELLED'],
+  DRIVER_ACCEPTED:              ['DRIVER_HEADING_TO_RESTAURANT', 'CANCELLED'],
+  DRIVER_HEADING_TO_RESTAURANT: ['DRIVER_ARRIVED_AT_RESTAURANT', 'CANCELLED'],
+  DRIVER_ARRIVED_AT_RESTAURANT: ['PICKED_UP', 'CANCELLED'],
+  DRIVER_ARRIVED_RESTAURANT:    ['PICKED_UP', 'CANCELLED'],
+  PICKED_UP:                    ['DRIVER_HEADING_TO_CUSTOMER', 'DELIVERED'],
+  DRIVER_HEADING_TO_CUSTOMER:   ['DELIVERED'],
+  HEADING_TO_CUSTOMER:          ['DELIVERED'],
+  DELIVERED:                    ['COMPLETED']
 };
 
 window.SEKKA_DRIVER_DOC_LABELS = {
@@ -39,17 +53,22 @@ window.SEKKA_PARTNER_DOC_LABELS = {
   commercial_register:     'السجل التجاري',
   TAX_CARD:                'البطاقة الضريبية',
   tax_card:                'البطاقة الضريبية',
-  RESTAURANT_LICENSE:      'رخصة النشاط',
+  RESTAURANT_LICENSE:      'رخصة تشغيل المطعم',
+  activity_license:        'رخصة النشاط',
   store_logo:              'شعار المتجر / المطعم',
   STOREFRONT_PHOTO:        'صورة واجهة المكان',
   storefront_photo:        'صورة واجهة المكان',
-  ADDITIONAL_DOCUMENT:     'مستند إضافي'
+  ADDITIONAL_DOCUMENT:     'مستند تحقق إضافي'
 };
 
 window.SEKKA_DOC_STATUS_META = {
   pending:                 { labelAr: 'بانتظار المراجعة', badge: 'orange' },
   UPLOADED_PENDING_REVIEW: { labelAr: 'بانتظار المراجعة', badge: 'orange' },
   PENDING_REVIEW:          { labelAr: 'بانتظار المراجعة', badge: 'orange' },
+  NOT_PROCESSED:           { labelAr: 'لم يُراجع بعد',    badge: 'muted'  },
+  MATCHED:                 { labelAr: 'متطابق',           badge: 'green'  },
+  MISMATCH_FLAGGED:        { labelAr: 'فرق في المبلغ',    badge: 'red'    },
+  VERIFIED_BY_ADMIN:       { labelAr: 'معتمد إدارياً',    badge: 'green'  },
   verified:                { labelAr: 'معتمد',            badge: 'green'  },
   APPROVED:                { labelAr: 'معتمد',            badge: 'green'  },
   approved:                { labelAr: 'معتمد',            badge: 'green'  },
@@ -57,7 +76,14 @@ window.SEKKA_DOC_STATUS_META = {
   REJECTED:                { labelAr: 'مرفوض',            badge: 'red'    },
   NEEDS_CORRECTION:        { labelAr: 'يحتاج تعديل',      badge: 'orange' },
   suspended:               { labelAr: 'موقوف',            badge: 'red'    },
-  SUSPENDED:               { labelAr: 'موقوف',            badge: 'red'    }
+  SUSPENDED:               { labelAr: 'موقوف',            badge: 'red'    },
+  OPEN:                    { labelAr: 'مفتوح',            badge: 'blue'   },
+  DUE:                     { labelAr: 'مستحق',            badge: 'orange' },
+  NOT_YET_DUE:             { labelAr: 'غير مستحق بعد',    badge: 'muted'  },
+  SETTLED:                 { labelAr: 'تمت التسوية',      badge: 'green'  },
+  WAIVED:                  { labelAr: 'معفى',             badge: 'purple' },
+  DISPUTED:                { labelAr: 'قيد النزاع',       badge: 'red'    },
+  CANCELLED:               { labelAr: 'ملغي',             badge: 'red'    }
 };
 
 window.SEKKA_AVAILABILITY_META = {
@@ -73,9 +99,15 @@ window.createEmptySekkaState = function createEmptySekkaState() {
     drivers: [],
     restaurants: [],
     orders: [],
+    orderReceipts: [],
+    restaurantLedger: [],
+    restaurantSettlements: [],
+    driverSettlements: [],
+    notifications: [],
     zones: [],
     webApplications: [],
     supportTickets: [],
+    authUsers: [],
     admins: [],
     auditLogs: [],
     appControls: {
@@ -83,6 +115,8 @@ window.createEmptySekkaState = function createEmptySekkaState() {
       sekka_restaurants_enabled: true,
       sekka_delivery_enabled: true,
       website_enabled: true,
+      allow_driver_registration: true,
+      allow_restaurant_registration: true,
       maintenance_message_ar: 'المنصة في صيانة سريعة وسنعود خلال دقائق.',
       announcement_enabled: false,
       announcement_text_ar: '',

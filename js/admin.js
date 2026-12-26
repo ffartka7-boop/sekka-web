@@ -1,10 +1,9 @@
 /* ============================================================================
    SEKKA UNIFIED PLATFORM — Mobile-First Live Database Admin Controller
-   - 100% Real Database Sync via Sekka Cloud API (ZERO fake/demo data)
-   - Streamlined 6-section layout + Mobile Bottom Nav
-   - Live Delivery Fleet Map (10s auto-refresh) + Polygon Zones CRUD
-   - Pro Document Viewer (Zoom 50%-400%, Rotate ±90°, Pan, Prev/Next, Review, Delete)
-   - Full Control & Delete for Sekka Food, Sekka Restaurants, Sekka Delivery & Website
+   - Instant optimistic UI + live database synchronization (ZERO demo data)
+   - 6 streamlined sections + mobile bottom nav + Pro Zoom/Rotate Doc Viewer
+   - Full Controls for Sekka Food, Sekka Restaurants, Sekka Delivery, Website,
+     Receipts/OCR, Settlements/Ledger, Live Fleet Map/Zones, Support & Auth Users
    ============================================================================ */
 
 (() => {
@@ -29,11 +28,12 @@
   let state = window.createEmptySekkaState();
   let currentView = 'overview';
   let subTab = {
-    overview: 'ALL',
-    couriers: 'pending',
-    partners: 'all',
-    apps: 'controls',
-    system: 'admins'
+    overview: 'orders',     // 'orders' | 'receipts' | 'finance'
+    orderFilter: 'ALL',     // 'ALL' | 'ACTIVE' | 'DONE' | 'CANCELLED'
+    couriers: 'pending',    // 'pending' | 'approved' | 'all' | 'web' | 'support'
+    partners: 'all',        // 'all' | 'restaurants' | 'supermarkets' | 'pending' | 'web'
+    apps: 'controls',       // 'controls' | 'releases' | 'cms' | 'notify'
+    system: 'users'         // 'users' | 'admins' | 'audit' | 'cleanup'
   };
   let searchText = '';
   let isLoading = false;
@@ -73,9 +73,7 @@
     const t = document.getElementById('sync-status-text');
     const dot = document.querySelector('#sync-status-line .live-dot');
     if (t) t.textContent = text;
-    if (dot) {
-      dot.className = 'live-dot' + (mode === 'busy' ? ' busy' : mode === 'off' ? ' off' : '');
-    }
+    if (dot) dot.className = 'live-dot' + (mode === 'busy' ? ' busy' : mode === 'off' ? ' off' : '');
   }
 
   function statusBadge(status, metaMap = window.SEKKA_DOC_STATUS_META) {
@@ -88,7 +86,6 @@
     return `<span class="badge badge-${m.badge}">${esc(m.labelAr)}</span>`;
   }
 
-  // --- Theme ---
   function toggleTheme() {
     const meta = document.querySelector('meta[name="color-scheme"]');
     const current = meta.content === 'dark' || (meta.content === 'light dark' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
@@ -117,9 +114,15 @@
         drivers: res.drivers || [],
         restaurants: res.restaurants || [],
         orders: res.orders || [],
+        orderReceipts: res.orderReceipts || [],
+        restaurantLedger: res.restaurantLedger || [],
+        restaurantSettlements: res.restaurantSettlements || [],
+        driverSettlements: res.driverSettlements || [],
+        notifications: res.notifications || [],
         zones: res.zones || [],
         webApplications: res.webApplications || [],
         supportTickets: res.supportTickets || [],
+        authUsers: res.authUsers || [],
         admins: res.admins || [],
         auditLogs: res.auditLogs || [],
         appControls: {
@@ -142,7 +145,7 @@
       };
       if (res.me) window.SekkaAuth.updateSessionRoleFromServer(res.me);
       isBootstrapped = true;
-      setSyncIndicator(`متصل • آخر تحديث ${fmtTime(state.serverTime)}`, 'live');
+      setSyncIndicator(`متصل مباشر • ${fmtTime(state.serverTime)}`, 'live');
       updateBadges();
       renderView();
     } catch (err) {
@@ -170,13 +173,27 @@
     }
   }
 
-  async function runAction(action, payload, successMsg, refreshAfter = true) {
-    setSyncIndicator('جاري الحفظ...', 'busy');
+  // Instant-feel action runner: disables button, updates local state immediately on OK, then syncs quietly!
+  async function runAction(action, payload, successMsg, { optimisticFn = null, triggerEl = null, fullRefresh = true } = {}) {
+    let origText = '';
+    if (triggerEl) {
+      triggerEl.disabled = true;
+      origText = triggerEl.textContent;
+      if (triggerEl.tagName === 'BUTTON') triggerEl.textContent = '...';
+    }
+    setSyncIndicator('جاري التنفيذ...', 'busy');
     try {
       const res = await window.SekkaApi.adminCall(action, payload);
+      if (optimisticFn) {
+        try { optimisticFn(res); } catch (_) {}
+        updateBadges();
+        renderView();
+      }
       if (successMsg) toast(successMsg, 'success');
-      if (refreshAfter) await loadLiveBootstrap(true);
-      else setSyncIndicator('تم الحفظ في قاعدة البيانات ✓', 'live');
+      setSyncIndicator('تم التحديث لحظياً ✓', 'live');
+      if (fullRefresh) {
+        loadLiveBootstrap(true);
+      }
       return res;
     } catch (err) {
       if (err.code === 'SESSION_EXPIRED') {
@@ -184,9 +201,14 @@
         evaluateAccessGate();
       } else {
         toast('تعذر تنفيذ العملية: ' + err.message, 'error');
-        setSyncIndicator('خطأ في المزامنة', 'off');
+        setSyncIndicator('خطأ في العملية', 'off');
       }
       return null;
+    } finally {
+      if (triggerEl && triggerEl.isConnected) {
+        triggerEl.disabled = false;
+        if (origText && triggerEl.tagName === 'BUTTON') triggerEl.textContent = origText;
+      }
     }
   }
 
@@ -225,7 +247,6 @@
     const backHref = window.SekkaAuth.getCanonicalRootUrl() || './';
 
     if (session && !forceDenied) {
-      // If not yet verified as Owner locally, check server (supports Owner-added Admins!)
       if (!session.canAccessAdmin && !session.serverVerifiedRole) {
         gate.hidden = false;
         dash.hidden = true;
@@ -234,10 +255,7 @@
           <strong>جاري التحقق من صلاحيات حسابك...</strong>
           <p dir="ltr">${esc(session.email)}</p>`;
         const synced = await window.SekkaApi.syncCurrentUserRole();
-        if (synced && synced.canAccessAdmin) {
-          evaluateAccessGate();
-          return;
-        }
+        if (synced && synced.canAccessAdmin) { evaluateAccessGate(); return; }
         evaluateAccessGate(true);
         return;
       }
@@ -251,7 +269,6 @@
       }
     }
 
-    // Locked state — wipe dashboard DOM and stop polling
     stopFleetPolling();
     if (activeMap) { activeMap.destroy(); activeMap = null; }
     isBootstrapped = false;
@@ -353,44 +370,31 @@
   }
 
   // ============================================================================
-  // PRO DOCUMENT VIEWER (Zoom + Rotate + Pan + Prev/Next + Approve/Reject/Delete)
+  // PRO DOCUMENT VIEWER (Zoom + Rotate + Pan + Prev/Next + Instant Review/Delete)
   // ============================================================================
   function applyViewerTransform() {
     const img = document.getElementById('dv-img');
     const lbl = document.getElementById('dv-zoom-label');
-    if (img) {
-      img.style.transform = `translate(${viewerPanX}px, ${viewerPanY}px) scale(${viewerZoom}) rotate(${viewerRot}deg)`;
-    }
+    if (img) img.style.transform = `translate(${viewerPanX}px, ${viewerPanY}px) scale(${viewerZoom}) rotate(${viewerRot}deg)`;
     if (lbl) lbl.textContent = `${Math.round(viewerZoom * 100)}%`;
   }
 
   function renderViewerSlide() {
     const item = viewerItems[viewerIndex];
     if (!item) return;
-    viewerZoom = 1;
-    viewerRot = 0;
-    viewerPanX = 0;
-    viewerPanY = 0;
+    viewerZoom = 1; viewerRot = 0; viewerPanX = 0; viewerPanY = 0;
 
     document.getElementById('dv-title').textContent = item.label || 'معاينة المستند';
-    document.getElementById('dv-meta').textContent =
-      `${item.ownerName || ''} • ${viewerIndex + 1} / ${viewerItems.length}`;
-    const dl = document.getElementById('dv-download');
-    dl.href = item.url || '#';
+    document.getElementById('dv-meta').textContent = `${item.ownerName || ''} • ${viewerIndex + 1} / ${viewerItems.length}`;
+    document.getElementById('dv-download').href = item.url || '#';
 
     const img = document.getElementById('dv-img');
     const pdf = document.getElementById('dv-pdf');
     const isPdf = (item.mime || '').includes('pdf') || (item.url || '').toLowerCase().includes('.pdf');
     if (isPdf) {
-      img.hidden = true;
-      pdf.hidden = false;
-      pdf.src = item.url;
+      img.hidden = true; pdf.hidden = false; pdf.src = item.url;
     } else {
-      pdf.hidden = true;
-      pdf.src = '';
-      img.hidden = false;
-      img.src = item.url;
-      applyViewerTransform();
+      pdf.hidden = true; pdf.src = ''; img.hidden = false; img.src = item.url; applyViewerTransform();
     }
 
     document.getElementById('dv-prev').hidden = viewerItems.length <= 1;
@@ -398,19 +402,18 @@
 
     const footer = document.getElementById('dv-footer');
     let actionsHtml = '';
-    if (item.kind === 'driver_doc' && item.id) {
+    if ((item.kind === 'driver_doc' || item.kind === 'restaurant_doc') && item.id) {
       actionsHtml = `
         <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
           <button type="button" class="btn btn-sm btn-success" id="dv-approve">اعتماد المستند ✓</button>
           <button type="button" class="btn btn-sm btn-orange" id="dv-reject">رفض المستند ✕</button>
           <button type="button" class="btn btn-sm btn-danger" id="dv-delete">حذف الصورة 🗑</button>
         </div>`;
-    } else if (item.kind === 'restaurant_doc' && item.id) {
+    } else if (item.kind === 'receipt' && item.id) {
       actionsHtml = `
         <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
-          <button type="button" class="btn btn-sm btn-success" id="dv-approve">اعتماد المستند ✓</button>
-          <button type="button" class="btn btn-sm btn-orange" id="dv-reject">رفض المستند ✕</button>
-          <button type="button" class="btn btn-sm btn-danger" id="dv-delete">حذف الصورة 🗑</button>
+          <button type="button" class="btn btn-sm btn-success" id="dv-rec-ok">اعتماد الفاتورة ✓</button>
+          <button type="button" class="btn btn-sm btn-orange" id="dv-rec-flag">فرق بالمبلغ ⚠</button>
         </div>`;
     }
     footer.innerHTML = `
@@ -420,40 +423,83 @@
       </div>
       ${actionsHtml}`;
 
-    footer.querySelector('#dv-approve')?.addEventListener('click', async () => {
+    footer.querySelector('#dv-approve')?.addEventListener('click', async (e) => {
       if (item.kind === 'driver_doc') {
-        const ok = await runAction('driver_document_review', { docId: item.id, status: 'verified' }, 'تم اعتماد المستند بنجاح');
-        if (ok) { item.status = 'verified'; renderViewerSlide(); }
+        const ok = await runAction('driver_document_review', { docId: item.id, status: 'verified' }, 'تم اعتماد المستند بنجاح ✓', {
+          triggerEl: e.currentTarget,
+          optimisticFn: () => {
+            item.status = 'verified'; item.note = '';
+            state.drivers.forEach(d => (d.documents || []).forEach(doc => { if (doc.id === item.id) { doc.verification_status = 'verified'; doc.rejection_reason = null; } }));
+          }
+        });
+        if (ok) renderViewerSlide();
       } else if (item.kind === 'restaurant_doc') {
-        const ok = await runAction('restaurant_document_review', { docId: item.id, status: 'APPROVED' }, 'تم اعتماد مستند الشريك');
-        if (ok) { item.status = 'APPROVED'; renderViewerSlide(); }
+        const ok = await runAction('restaurant_document_review', { docId: item.id, status: 'APPROVED' }, 'تم اعتماد مستند الشريك ✓', {
+          triggerEl: e.currentTarget,
+          optimisticFn: () => {
+            item.status = 'APPROVED'; item.note = '';
+            state.restaurants.forEach(r => (r.documents || []).forEach(doc => { if (doc.id === item.id) { doc.verification_status = 'APPROVED'; doc.admin_note_ar = null; } }));
+          }
+        });
+        if (ok) renderViewerSlide();
       }
     });
 
-    footer.querySelector('#dv-reject')?.addEventListener('click', async () => {
+    footer.querySelector('#dv-reject')?.addEventListener('click', async (e) => {
       const reason = prompt('اكتب سبب الرفض (اختياري):', 'الصورة غير واضحة — يرجى إعادة التصوير');
       if (reason === null) return;
       if (item.kind === 'driver_doc') {
-        const ok = await runAction('driver_document_review', { docId: item.id, status: 'rejected', rejection_reason: reason }, 'تم رفض المستند');
-        if (ok) { item.status = 'rejected'; item.note = reason; renderViewerSlide(); }
+        const ok = await runAction('driver_document_review', { docId: item.id, status: 'rejected', rejection_reason: reason }, 'تم رفض المستند', {
+          triggerEl: e.currentTarget,
+          optimisticFn: () => {
+            item.status = 'rejected'; item.note = reason;
+            state.drivers.forEach(d => (d.documents || []).forEach(doc => { if (doc.id === item.id) { doc.verification_status = 'rejected'; doc.rejection_reason = reason; } }));
+          }
+        });
+        if (ok) renderViewerSlide();
       } else if (item.kind === 'restaurant_doc') {
-        const ok = await runAction('restaurant_document_review', { docId: item.id, status: 'REJECTED', admin_note_ar: reason }, 'تم رفض مستند الشريك');
-        if (ok) { item.status = 'REJECTED'; item.note = reason; renderViewerSlide(); }
+        const ok = await runAction('restaurant_document_review', { docId: item.id, status: 'REJECTED', admin_note_ar: reason }, 'تم رفض مستند الشريك', {
+          triggerEl: e.currentTarget,
+          optimisticFn: () => {
+            item.status = 'REJECTED'; item.note = reason;
+            state.restaurants.forEach(r => (r.documents || []).forEach(doc => { if (doc.id === item.id) { doc.verification_status = 'REJECTED'; doc.admin_note_ar = reason; } }));
+          }
+        });
+        if (ok) renderViewerSlide();
       }
     });
 
-    footer.querySelector('#dv-delete')?.addEventListener('click', async () => {
+    footer.querySelector('#dv-delete')?.addEventListener('click', async (e) => {
       if (!confirm('هل تريد حذف هذا المستند وصورته نهائياً من قاعدة البيانات؟')) return;
       const act = item.kind === 'driver_doc' ? 'driver_document_delete' : 'restaurant_document_delete';
-      const ok = await runAction(act, { docId: item.id }, 'تم حذف المستند نهائياً');
+      const ok = await runAction(act, { docId: item.id }, 'تم حذف المستند نهائياً ✓', {
+        triggerEl: e.currentTarget,
+        optimisticFn: () => {
+          state.drivers.forEach(d => { d.documents = (d.documents || []).filter(doc => doc.id !== item.id); });
+          state.restaurants.forEach(r => { r.documents = (r.documents || []).filter(doc => doc.id !== item.id); });
+        }
+      });
       if (ok) {
         viewerItems.splice(viewerIndex, 1);
         if (!viewerItems.length) document.getElementById('doc-viewer-modal').close();
-        else {
-          viewerIndex = Math.min(viewerIndex, viewerItems.length - 1);
-          renderViewerSlide();
-        }
+        else { viewerIndex = Math.min(viewerIndex, viewerItems.length - 1); renderViewerSlide(); }
       }
+    });
+
+    footer.querySelector('#dv-rec-ok')?.addEventListener('click', async (e) => {
+      const ok = await runAction('receipt_review', { receiptId: item.id, verification_status: 'VERIFIED_BY_ADMIN' }, 'تم اعتماد الفاتورة ✓', {
+        triggerEl: e.currentTarget,
+        optimisticFn: () => { item.status = 'VERIFIED_BY_ADMIN'; state.orderReceipts.forEach(r => { if (r.id === item.id) r.verification_status = 'VERIFIED_BY_ADMIN'; }); }
+      });
+      if (ok) renderViewerSlide();
+    });
+
+    footer.querySelector('#dv-rec-flag')?.addEventListener('click', async (e) => {
+      const ok = await runAction('receipt_review', { receiptId: item.id, verification_status: 'MISMATCH_FLAGGED' }, 'تم تسجيل فرق مبلغ بالفاتورة', {
+        triggerEl: e.currentTarget,
+        optimisticFn: () => { item.status = 'MISMATCH_FLAGGED'; state.orderReceipts.forEach(r => { if (r.id === item.id) r.verification_status = 'MISMATCH_FLAGGED'; }); }
+      });
+      if (ok) renderViewerSlide();
     });
   }
 
@@ -498,16 +544,9 @@
     const stopDrag = () => { dragging = false; };
     stage.addEventListener('pointerup', stopDrag);
     stage.addEventListener('pointercancel', stopDrag);
-    stage.addEventListener('dblclick', () => {
-      viewerZoom = viewerZoom > 1.2 ? 1 : 2.2;
-      viewerPanX = 0; viewerPanY = 0;
-      applyViewerTransform();
-    });
+    stage.addEventListener('dblclick', () => { viewerZoom = viewerZoom > 1.2 ? 1 : 2.2; viewerPanX = 0; viewerPanY = 0; applyViewerTransform(); });
   }
 
-  // ============================================================================
-  // VIEW RENDERING ROUTER
-  // ============================================================================
   function renderView() {
     const root = document.getElementById('dash-content');
     if (!root) return;
@@ -524,7 +563,7 @@
   }
 
   // ============================================================================
-  // 1. OVERVIEW & LIVE ORDERS (الرئيسية والطلبات)
+  // 1. OVERVIEW, LIVE ORDERS, RECEIPTS & FINANCIAL SETTLEMENTS
   // ============================================================================
   function renderOverviewView(root) {
     const workingDrivers = state.drivers.filter(d => d.availability_status === 'online' || d.availability_status === 'busy').length;
@@ -534,37 +573,24 @@
     const totalPending = pendingDrivers + pendingPartners + pendingWeb;
     const activeOrders = state.orders.filter(o => !['DELIVERED', 'COMPLETED', 'CANCELLED'].includes(o.status));
     const ac = state.appControls;
-
-    const filter = subTab.overview;
-    const filteredOrders = state.orders.filter(o => {
-      const done = ['DELIVERED', 'COMPLETED'].includes(o.status);
-      const canc = o.status === 'CANCELLED';
-      if (filter === 'ACTIVE' && (done || canc)) return false;
-      if (filter === 'DONE' && !done) return false;
-      if (filter === 'CANCELLED' && !canc) return false;
-      if (searchText) {
-        const q = searchText.toLowerCase();
-        return `${o.order_reference_number || o.order_number} ${o.customer_name} ${o.restaurant_name} ${o.driver_name}`.toLowerCase().includes(q);
-      }
-      return true;
-    });
+    const otab = subTab.overview;
 
     root.innerHTML = `
       <section class="kpi-strip">
         <div class="kpi-card green">
           <span class="kpi-card-label">مناديب شغالون الآن</span>
           <strong class="kpi-card-val num">${workingDrivers}</strong>
-          <span class="kpi-card-sub">من إجمالي ${state.drivers.length} مندوب مسجّل</span>
+          <span class="kpi-card-sub">من إجمالي ${state.drivers.length} مندوب</span>
         </div>
         <div class="kpi-card orange">
-          <span class="kpi-card-label">طلبات بانتظار المراجعة</span>
+          <span class="kpi-card-label">بانتظار المراجعة</span>
           <strong class="kpi-card-val num">${totalPending}</strong>
           <span class="kpi-card-sub">${pendingDrivers} مندوب • ${pendingPartners} شريك • ${pendingWeb} موقع</span>
         </div>
         <div class="kpi-card purple">
           <span class="kpi-card-label">طلبات توصيل نشطة</span>
           <strong class="kpi-card-val num">${activeOrders.length}</strong>
-          <span class="kpi-card-sub">إجمالي الطلبات: ${state.orders.length}</span>
+          <span class="kpi-card-sub">الإجمالي: ${state.orders.length} طلب</span>
         </div>
         <div class="kpi-card blue">
           <span class="kpi-card-label">الشركاء والمناطق</span>
@@ -578,7 +604,7 @@
         <div class="panel-head">
           <div>
             <strong>يوجد ${totalPending} طلب تسجيل بمستندات بانتظار المراجعة</strong>
-            <div style="font-size:0.8rem;color:var(--text-muted);">اضغط للمعاينة المباشرة وتكبير المستندات واتخاذ القرار فوراً</div>
+            <div style="font-size:0.8rem;color:var(--text-muted);">اضغط للمعاينة المباشرة وتكبير المستندات والاعتماد الفوري</div>
           </div>
           <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
             ${pendingDrivers > 0 ? `<button type="button" class="btn btn-sm btn-orange" id="go-pending-drivers">مراجعة المناديب (${pendingDrivers})</button>` : ''}
@@ -588,50 +614,215 @@
       </section>` : ''}
 
       <section class="panel">
-        <div class="panel-head">
-          <h2>التحكم السريع بالتطبيقات والموقع (مباشر في قاعدة البيانات)</h2>
-        </div>
+        <div class="panel-head"><h2>التحكم السريع بالتطبيقات والموقع (لحظي)</h2></div>
         <div class="master-grid">
           ${renderMasterToggleHtml('sekka_food_enabled', 'تطبيق سِكّة فود', ac.sekka_food_enabled)}
           ${renderMasterToggleHtml('sekka_restaurants_enabled', 'تطبيق سِكّة مطاعم', ac.sekka_restaurants_enabled)}
-          ${renderMasterToggleHtml('sekka_delivery_enabled', 'تطبيق المندوب (توصيل)', ac.sekka_delivery_enabled)}
+          ${renderMasterToggleHtml('sekka_delivery_enabled', 'تطبيق المندوب', ac.sekka_delivery_enabled)}
           ${renderMasterToggleHtml('website_enabled', 'الموقع العام', ac.website_enabled)}
         </div>
       </section>
 
-      <section class="panel">
-        <div class="panel-head">
-          <h2>متابعة وإدارة الطلبات (${filteredOrders.length})</h2>
-          <div class="subtabs-bar">
-            <button type="button" class="subtab-pill ${filter === 'ALL' ? 'active' : ''}" data-of="ALL">الكل <span class="subtab-count">${state.orders.length}</span></button>
-            <button type="button" class="subtab-pill ${filter === 'ACTIVE' ? 'active' : ''}" data-of="ACTIVE">جارية <span class="subtab-count">${activeOrders.length}</span></button>
-            <button type="button" class="subtab-pill ${filter === 'DONE' ? 'active' : ''}" data-of="DONE">مكتملة</button>
-            <button type="button" class="subtab-pill ${filter === 'CANCELLED' ? 'active' : ''}" data-of="CANCELLED">ملغاة</button>
-          </div>
-        </div>
-        ${filteredOrders.length === 0
-          ? `<div class="empty-card"><strong>لا توجد طلبات حالياً</strong><small>بمجرد إنشاء طلبات من تطبيق سِكّة مطاعم أو فود ستظهر هنا فوراً للمتابعة والإدارة.</small></div>`
-          : `<div class="entity-grid">${filteredOrders.map(renderOrderCardHtml).join('')}</div>`}
-      </section>`;
+      <div class="subtabs-bar">
+        <button type="button" class="subtab-pill ${otab === 'orders' ? 'active' : ''}" data-ovt="orders">الطلبات المباشرة <span class="subtab-count">${state.orders.length}</span></button>
+        <button type="button" class="subtab-pill ${otab === 'receipts' ? 'active' : ''}" data-ovt="receipts">مراجعة الفواتير <span class="subtab-count">${state.orderReceipts.length}</span></button>
+        <button type="button" class="subtab-pill ${otab === 'finance' ? 'active' : ''}" data-ovt="finance">التسويات والعمولات <span class="subtab-count">${state.restaurantSettlements.length + state.driverSettlements.length}</span></button>
+      </div>
+      <div id="overview-sub-body"></div>`;
 
     root.querySelector('#go-pending-drivers')?.addEventListener('click', () => { subTab.couriers = 'pending'; navigateView('couriers'); });
     root.querySelector('#go-pending-partners')?.addEventListener('click', () => { subTab.partners = 'pending'; navigateView('partners'); });
+    root.querySelectorAll('[data-ovt]').forEach(b => b.addEventListener('click', () => { subTab.overview = b.dataset.ovt; renderOverviewView(root); }));
 
     root.querySelectorAll('[data-master-toggle]').forEach(inp => {
       inp.addEventListener('change', async () => {
         const key = inp.dataset.masterToggle;
         const val = inp.checked;
-        state.appControls[key] = val;
         await runAction('app_controls_save', {
           appControls: { [key]: val },
           auditNote: `${val ? 'تشغيل' : 'إيقاف'} ${key}`
-        }, val ? 'تم التشغيل في قاعدة البيانات ✓' : 'تم الإيقاف في قاعدة البيانات ✓', false);
-        renderOverviewView(root);
+        }, val ? 'تم التشغيل فوراً ✓' : 'تم الإيقاف فوراً ✓', {
+          triggerEl: inp,
+          fullRefresh: false,
+          optimisticFn: () => { state.appControls[key] = val; }
+        });
       });
     });
 
-    root.querySelectorAll('[data-of]').forEach(b => b.addEventListener('click', () => { subTab.overview = b.dataset.of; renderOverviewView(root); }));
-    bindOrderCardEvents(root);
+    const subBody = root.querySelector('#overview-sub-body');
+    if (otab === 'orders') renderOrdersSubTab(subBody, activeOrders.length);
+    else if (otab === 'receipts') renderReceiptsSubTab(subBody);
+    else if (otab === 'finance') renderFinanceSubTab(subBody);
+  }
+
+  function renderOrdersSubTab(container, activeCount) {
+    const filter = subTab.orderFilter;
+    const filteredOrders = state.orders.filter(o => {
+      const done = ['DELIVERED', 'COMPLETED'].includes(o.status);
+      const canc = o.status === 'CANCELLED';
+      if (filter === 'ACTIVE' && (done || canc)) return false;
+      if (filter === 'DONE' && !done) return false;
+      if (filter === 'CANCELLED' && !canc) return false;
+      if (searchText) {
+        const q = searchText.toLowerCase();
+        return `${o.order_reference_number || o.order_number} ${o.customer_name} ${o.restaurant_name} ${o.driver_name}`.toLowerCase().includes(q);
+      }
+      return true;
+    });
+
+    container.innerHTML = `
+      <section class="panel">
+        <div class="panel-head">
+          <h2>الطلبات (${filteredOrders.length})</h2>
+          <div class="subtabs-bar">
+            <button type="button" class="subtab-pill ${filter === 'ALL' ? 'active' : ''}" data-of="ALL">الكل <span class="subtab-count">${state.orders.length}</span></button>
+            <button type="button" class="subtab-pill ${filter === 'ACTIVE' ? 'active' : ''}" data-of="ACTIVE">جارية <span class="subtab-count">${activeCount}</span></button>
+            <button type="button" class="subtab-pill ${filter === 'DONE' ? 'active' : ''}" data-of="DONE">مكتملة</button>
+            <button type="button" class="subtab-pill ${filter === 'CANCELLED' ? 'active' : ''}" data-of="CANCELLED">ملغاة</button>
+          </div>
+        </div>
+        ${filteredOrders.length === 0
+          ? `<div class="empty-card"><strong>لا توجد طلبات حالياً</strong><small>أي طلب ينشره مطعم في سِكّة مطاعم أو سِكّة فود سيظهر هنا فوراً للمتابعة والإسناد والتحكم الكامل.</small></div>`
+          : `<div class="entity-grid">${filteredOrders.map(renderOrderCardHtml).join('')}</div>`}
+      </section>`;
+
+    container.querySelectorAll('[data-of]').forEach(b => b.addEventListener('click', () => { subTab.orderFilter = b.dataset.of; renderOrdersSubTab(container, activeCount); }));
+    bindOrderCardEvents(container);
+  }
+
+  function renderReceiptsSubTab(container) {
+    container.innerHTML = `
+      <section class="panel">
+        <div class="panel-head"><h2>مراجعة فواتير وإيصالات الطلبات (${state.orderReceipts.length})</h2></div>
+        ${state.orderReceipts.length === 0
+          ? `<div class="empty-card"><strong>لا توجد فواتير مرفوعة بعد</strong><small>صور إيصالات الطلبات المرفوعة من تطبيق المطعم ستظهر هنا لمقارنة المبلغ وتكبير الفاتورة واعتمادها.</small></div>`
+          : `<div class="entity-grid">${state.orderReceipts.map((rec, idx) => `
+              <article class="entity-card">
+                <div class="entity-head">
+                  <div class="entity-meta">
+                    <strong>فاتورة طلب #${esc(rec.order_reference_number || rec.order_id.slice(0, 6))}</strong>
+                    <small>${esc(rec.restaurant_name)} • ${fmtTime(rec.created_at)}</small>
+                  </div>
+                  ${statusBadge(rec.verification_status)}
+                </div>
+                <div class="entity-info-chips">
+                  <span class="info-chip num">المبلغ المدخل: ${Number(rec.entered_invoice_amount || 0)} ج</span>
+                  <span class="info-chip num">قراءة OCR: ${rec.ocr_extracted_amount ?? '—'}</span>
+                </div>
+                ${rec.signed_url ? `
+                  <div class="doc-thumb-card" data-open-rec="${idx}" style="max-inline-size:200px;">
+                    <div class="doc-thumb-img-wrap"><img src="${esc(rec.signed_url)}" alt="إيصال" loading="lazy"></div>
+                    <div class="doc-thumb-caption">اضغط للتكبير والتدوير</div>
+                  </div>` : ''}
+                <div class="entity-actions">
+                  <button type="button" class="btn btn-sm btn-success" data-rec-act="${esc(rec.id)}::VERIFIED_BY_ADMIN">اعتماد ✓</button>
+                  <button type="button" class="btn btn-sm btn-orange" data-rec-act="${esc(rec.id)}::MISMATCH_FLAGGED">فرق مبلغ ⚠</button>
+                </div>
+              </article>`).join('')}</div>`}
+      </section>`;
+
+    container.querySelectorAll('[data-open-rec]').forEach(el => el.addEventListener('click', () => {
+      const slides = state.orderReceipts.filter(r => r.signed_url).map(r => ({
+        id: r.id, kind: 'receipt', url: r.signed_url, label: `فاتورة طلب #${r.order_reference_number}`, ownerName: r.restaurant_name, status: r.verification_status
+      }));
+      openDocViewer(slides, Number(el.dataset.openRec) || 0);
+    }));
+    container.querySelectorAll('[data-rec-act]').forEach(btn => btn.addEventListener('click', async () => {
+      const [receiptId, verification_status] = btn.dataset.recAct.split('::');
+      await runAction('receipt_review', { receiptId, verification_status }, 'تم تحديث حالة الفاتورة ✓', {
+        triggerEl: btn,
+        optimisticFn: () => { const r = state.orderReceipts.find(x => x.id === receiptId); if (r) r.verification_status = verification_status; }
+      });
+    }));
+  }
+
+  function renderFinanceSubTab(container) {
+    container.innerHTML = `
+      <div style="display:grid;gap:0.85rem;">
+        <section class="panel">
+          <div class="panel-head"><h2>دفتر عمولات المطاعم (${state.restaurantLedger.length})</h2></div>
+          ${state.restaurantLedger.length === 0
+            ? `<div class="empty-card"><strong>لا توجد قيود مالية للمطاعم بعد</strong><small>يتم تسجيل العمولة تلقائياً فور استلام المندوب للطلب (PICKED_UP).</small></div>`
+            : `<div class="entity-grid">${state.restaurantLedger.map(l => `
+                <article class="entity-card">
+                  <div class="entity-head">
+                    <div class="entity-meta">
+                      <strong>${esc(l.restaurant_name)}</strong>
+                      <small>طلب #${esc(l.order_reference_number || '')} • ${fmtTime(l.created_at)}</small>
+                    </div>
+                    ${statusBadge(l.commission_status)}
+                  </div>
+                  <div class="entity-info-chips">
+                    <span class="info-chip num">الفاتورة: ${Number(l.invoice_total || 0)} ج</span>
+                    <span class="info-chip num">العمولة (${l.commission_rate_percent ?? 0}%): ${l.commission_amount ?? 0} ج</span>
+                    <span class="info-chip">التسوية: ${esc(window.SEKKA_DOC_STATUS_META[l.settlement_status]?.labelAr || l.settlement_status)}</span>
+                  </div>
+                  <div class="entity-actions">
+                    <button type="button" class="btn btn-sm btn-success" data-led-act="${esc(l.id)}::SETTLED::SETTLED">تم التحصيل ✓</button>
+                    <button type="button" class="btn btn-sm btn-outline" data-led-act="${esc(l.id)}::WAIVED::SETTLED">إعفاء</button>
+                  </div>
+                </article>`).join('')}</div>`}
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><h2>تسويات المطاعم الأسبوعية (${state.restaurantSettlements.length})</h2></div>
+          ${state.restaurantSettlements.length === 0
+            ? `<div class="empty-card"><strong>لا توجد تسويات أسبوعية للمطاعم بعد</strong></div>`
+            : `<div class="entity-grid">${state.restaurantSettlements.map(s => `
+                <article class="entity-card">
+                  <div class="entity-head">
+                    <div class="entity-meta"><strong>${esc(s.restaurant_name)}</strong><small dir="ltr">${esc(s.period_start)} → ${esc(s.period_end)}</small></div>
+                    ${statusBadge(s.status)}
+                  </div>
+                  <div class="entity-info-chips">
+                    <span class="info-chip num">${s.orders_count} طلب</span>
+                    <span class="info-chip num">مستحق العمولة: ${Number(s.total_restaurant_commission_due || 0)} ج</span>
+                  </div>
+                  <div class="entity-actions">
+                    <button type="button" class="btn btn-sm btn-success" data-set-act="restaurant::${esc(s.id)}::SETTLED">تمت التسوية ✓</button>
+                    <button type="button" class="btn btn-sm btn-orange" data-set-act="restaurant::${esc(s.id)}::DISPUTED">نزاع</button>
+                    <button type="button" class="btn btn-sm btn-danger" data-set-del="restaurant::${esc(s.id)}">حذف</button>
+                  </div>
+                </article>`).join('')}</div>`}
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><h2>تسويات المناديب الأسبوعية (${state.driverSettlements.length})</h2></div>
+          ${state.driverSettlements.length === 0
+            ? `<div class="empty-card"><strong>لا توجد تسويات أسبوعية للمناديب بعد</strong></div>`
+            : `<div class="entity-grid">${state.driverSettlements.map(s => `
+                <article class="entity-card">
+                  <div class="entity-head">
+                    <div class="entity-meta"><strong>${esc(s.driver_name)}</strong><small dir="ltr">${esc(s.period_start)} → ${esc(s.period_end)}</small></div>
+                    ${statusBadge(s.status)}
+                  </div>
+                  <div class="entity-info-chips">
+                    <span class="info-chip num">${s.total_orders_count} طلب</span>
+                    <span class="info-chip num">صافي المندوب: ${Number(s.total_driver_net_earnings || 0)} ج</span>
+                    <span class="info-chip num">عمولة مستحقة: ${Number(s.total_driver_commission_due || 0)} ج</span>
+                  </div>
+                  <div class="entity-actions">
+                    <button type="button" class="btn btn-sm btn-success" data-set-act="driver::${esc(s.id)}::SETTLED">تمت التسوية ✓</button>
+                    <button type="button" class="btn btn-sm btn-orange" data-set-act="driver::${esc(s.id)}::DISPUTED">نزاع</button>
+                    <button type="button" class="btn btn-sm btn-danger" data-set-del="driver::${esc(s.id)}">حذف</button>
+                  </div>
+                </article>`).join('')}</div>`}
+        </section>
+      </div>`;
+
+    container.querySelectorAll('[data-led-act]').forEach(btn => btn.addEventListener('click', () => {
+      const [ledgerId, commission_status, settlement_status] = btn.dataset.ledAct.split('::');
+      runAction('ledger_update', { ledgerId, commission_status, settlement_status }, 'تم تحديث القيد المالي ✓', { triggerEl: btn });
+    }));
+    container.querySelectorAll('[data-set-act]').forEach(btn => btn.addEventListener('click', () => {
+      const [kind, settlementId, status] = btn.dataset.setAct.split('::');
+      runAction('settlement_update', { kind, settlementId, status }, 'تم تحديث التسوية ✓', { triggerEl: btn });
+    }));
+    container.querySelectorAll('[data-set-del]').forEach(btn => btn.addEventListener('click', () => {
+      if (!confirm('حذف هذه التسوية نهائياً؟')) return;
+      const [kind, settlementId] = btn.dataset.setDel.split('::');
+      runAction('settlement_delete', { kind, settlementId }, 'تم حذف التسوية', { triggerEl: btn });
+    }));
   }
 
   function renderMasterToggleHtml(key, title, enabled) {
@@ -660,13 +851,14 @@
         </div>
         <div class="entity-info-chips">
           <span class="info-chip">العميل: ${esc(o.customer_name || '—')}</span>
+          ${o.customer_phone ? `<a class="info-chip" href="tel:${esc(o.customer_phone)}" dir="ltr" style="color:var(--primary);">${esc(o.customer_phone)}</a>` : ''}
           <span class="info-chip">المندوب: ${esc(o.driver_name || 'غير مسند')}</span>
           <span class="info-chip num">الفاتورة: ${Number(o.invoice_total || 0)} ج</span>
           <span class="info-chip num">التوصيل: ${Number(o.delivery_fee || 0)} ج</span>
         </div>
         <div style="font-size:0.8rem;color:var(--text-muted);">${esc(o.detailed_address_ar || '')}</div>
         <div class="entity-actions">
-          <button type="button" class="btn btn-sm btn-primary" data-open-order="${esc(o.id)}">إدارة الطلب</button>
+          <button type="button" class="btn btn-sm btn-primary" data-open-order="${esc(o.id)}">تحكم بالطلب</button>
           ${o.receipt_url ? `<button type="button" class="btn btn-sm btn-outline" data-view-receipt="${esc(o.id)}">الفاتورة</button>` : ''}
           <button type="button" class="btn btn-sm btn-danger" data-del-order="${esc(o.id)}">حذف</button>
         </div>
@@ -677,11 +869,24 @@
     root.querySelectorAll('[data-open-order]').forEach(btn => btn.addEventListener('click', () => openOrderModal(btn.dataset.openOrder)));
     root.querySelectorAll('[data-view-receipt]').forEach(btn => btn.addEventListener('click', () => {
       const o = state.orders.find(x => x.id === btn.dataset.viewReceipt);
-      if (o?.receipt_url) openDocViewer([{ url: o.receipt_url, label: `فاتورة طلب #${o.order_reference_number || o.order_number}`, ownerName: o.restaurant_name }], 0);
+      if (o?.receipt_url) {
+        openDocViewer([{
+          id: o.receipt?.id || null,
+          kind: o.receipt?.id ? 'receipt' : 'plain',
+          url: o.receipt_url,
+          label: `فاتورة طلب #${o.order_reference_number || o.order_number}`,
+          ownerName: o.restaurant_name,
+          status: o.receipt?.verification_status || ''
+        }], 0);
+      }
     }));
     root.querySelectorAll('[data-del-order]').forEach(btn => btn.addEventListener('click', async () => {
-      if (!confirm('هل تريد حذف هذا الطلب وجميع سجلاته نهائياً من قاعدة البيانات؟')) return;
-      await runAction('order_delete', { orderId: btn.dataset.delOrder }, 'تم حذف الطلب نهائياً');
+      if (!confirm('حذف هذا الطلب وجميع سجلاته نهائياً من قاعدة البيانات؟')) return;
+      const oid = btn.dataset.delOrder;
+      await runAction('order_delete', { orderId: oid }, 'تم حذف الطلب نهائياً ✓', {
+        triggerEl: btn,
+        optimisticFn: () => { state.orders = state.orders.filter(x => x.id !== oid); }
+      });
     }));
   }
 
@@ -689,13 +894,14 @@
     const o = state.orders.find(x => x.id === orderId);
     if (!o) return;
     const approvedDrivers = state.drivers.filter(d => d.account_status === 'approved');
+    const nextStatuses = window.SEKKA_NEXT_ORDER_STATUS[o.status] || [];
     document.getElementById('dm-title').textContent = `إدارة طلب #${o.order_reference_number || o.order_number}`;
     document.getElementById('dm-body').innerHTML = `
       <div class="kv-grid">
         <div class="kv-box"><span>المطعم</span><strong>${esc(o.restaurant_name)}</strong></div>
-        <div class="kv-box"><span>العميل</span><strong>${esc(o.customer_name)}</strong></div>
-        <div class="kv-box"><span>الحالة</span><div>${statusBadge(o.status, window.SEKKA_ORDER_STATUS_META)}</div></div>
-        <div class="kv-box"><span>المبلغ / التوصيل</span><strong class="num">${Number(o.invoice_total || 0)} ج / ${Number(o.delivery_fee || 0)} ج</strong></div>
+        <div class="kv-box"><span>العميل</span><strong>${esc(o.customer_name)} ${o.customer_phone ? `(<a href="tel:${esc(o.customer_phone)}" dir="ltr">${esc(o.customer_phone)}</a>)` : ''}</strong></div>
+        <div class="kv-box"><span>الحالة الحالية</span><div>${statusBadge(o.status, window.SEKKA_ORDER_STATUS_META)}</div></div>
+        <div class="kv-box"><span>الفاتورة / التوصيل</span><strong class="num">${Number(o.invoice_total || 0)} ج / ${Number(o.delivery_fee || 0)} ج</strong></div>
       </div>
       <div class="kv-box"><span>العنوان</span><strong>${esc(o.detailed_address_ar || '—')}</strong></div>
       <div class="field">
@@ -708,40 +914,55 @@
           <button type="button" class="btn btn-sm btn-primary" id="om-save-drv">حفظ</button>
         </div>
       </div>
-      <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
-        ${o.status !== 'CANCELLED' && o.status !== 'DELIVERED' ? `<button type="button" class="btn btn-sm btn-orange" id="om-cancel">إلغاء الطلب</button>` : ''}
-        <button type="button" class="btn btn-sm btn-danger" id="om-delete">حذف الطلب نهائياً</button>
-      </div>`;
+      ${nextStatuses.length ? `
+        <div class="field">
+          <label>نقل حالة الطلب للمرحلة التالية:</label>
+          <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+            ${nextStatuses.map(st => `<button type="button" class="btn btn-sm ${st === 'CANCELLED' ? 'btn-orange' : 'btn-success'}" data-om-st="${st}">${esc(window.SEKKA_ORDER_STATUS_META[st]?.labelAr || st)}</button>`).join('')}
+          </div>
+        </div>` : ''}
+      ${(o.history || []).length ? `
+        <div>
+          <strong style="font-size:0.84rem;">سجل مراحل الطلب:</strong>
+          <div style="display:grid;gap:0.35rem;margin-top:0.4rem;">
+            ${o.history.map(h => `<div style="font-size:0.78rem;padding:0.4rem 0.6rem;border-radius:var(--radius-sm);background:var(--surface-alt);display:flex;justify-content:space-between;"><span>${esc(window.SEKKA_ORDER_STATUS_META[h.status]?.labelAr || h.status)}</span><small>${fmtTime(h.created_at)}</small></div>`).join('')}
+          </div>
+        </div>` : ''}
+      <button type="button" class="btn btn-sm btn-danger" id="om-delete">حذف الطلب نهائياً 🗑</button>`;
 
-    document.getElementById('om-save-drv')?.addEventListener('click', async () => {
+    document.getElementById('om-save-drv')?.addEventListener('click', async (e) => {
       const driverId = document.getElementById('om-driver').value || null;
-      const ok = await runAction('order_assign_driver', { orderId: o.id, driverId }, 'تم تحديث إسناد المندوب');
+      const ok = await runAction('order_assign_driver', { orderId: o.id, driverId }, 'تم تحديث المندوب ✓', { triggerEl: e.currentTarget });
       if (ok) document.getElementById('detail-modal').close();
     });
-    document.getElementById('om-cancel')?.addEventListener('click', async () => {
-      if (!confirm('تأكيد إلغاء هذا الطلب؟')) return;
-      const ok = await runAction('order_update_status', { orderId: o.id, status: 'CANCELLED' }, 'تم إلغاء الطلب');
+    document.querySelectorAll('[data-om-st]').forEach(b => b.addEventListener('click', async () => {
+      const st = b.dataset.omSt;
+      const ok = await runAction('order_update_status', { orderId: o.id, status: st }, 'تم تحديث حالة الطلب ✓', {
+        triggerEl: b,
+        optimisticFn: () => { o.status = st; }
+      });
       if (ok) document.getElementById('detail-modal').close();
-    });
-    document.getElementById('om-delete')?.addEventListener('click', async () => {
-      if (!confirm('تأكيد حذف هذا الطلب نهائياً؟')) return;
-      const ok = await runAction('order_delete', { orderId: o.id }, 'تم حذف الطلب نهائياً');
+    }));
+    document.getElementById('om-delete')?.addEventListener('click', async (e) => {
+      if (!confirm('حذف الطلب نهائياً؟')) return;
+      const ok = await runAction('order_delete', { orderId: o.id }, 'تم حذف الطلب نهائياً ✓', {
+        triggerEl: e.currentTarget,
+        optimisticFn: () => { state.orders = state.orders.filter(x => x.id !== o.id); }
+      });
       if (ok) document.getElementById('detail-modal').close();
     });
     document.getElementById('detail-modal').showModal();
   }
 
   // ============================================================================
-  // 2. LIVE DELIVERY TRACKING MAP & OPERATING ZONES (الخريطة والمناطق)
+  // 2. LIVE DELIVERY TRACKING MAP & OPERATING ZONES
   // ============================================================================
   function renderLiveFleetRowsHtml() {
     const sorted = [...state.drivers].sort((a, b) => {
       const rank = { busy: 0, online: 1, offline: 2 };
       return (rank[a.availability_status] ?? 3) - (rank[b.availability_status] ?? 3);
     });
-    if (!sorted.length) {
-      return `<div class="empty-card" style="padding:1.2rem;"><strong>لا يوجد مناديب مسجلون بعد</strong></div>`;
-    }
+    if (!sorted.length) return `<div class="empty-card" style="padding:1.2rem;"><strong>لا يوجد مناديب مسجلون بعد</strong></div>`;
     return sorted.map(d => {
       const hasGps = d.location && Number.isFinite(Number(d.location.latitude));
       const dotCls = d.availability_status === 'online' ? '' : d.availability_status === 'busy' ? 'busy' : 'off';
@@ -786,7 +1007,7 @@
         <div class="panel-head">
           <div>
             <h2>خريطة متابعة الدليفري المباشرة (${workingCount} شغال الآن)</h2>
-            <small style="color:var(--text-muted);">تحديث تلقائي كل 10 ثوانٍ • ${withGpsCount} مندوب لديهم إحداثيات GPS • ${busyCount} في توصيل</small>
+            <small style="color:var(--text-muted);">تحديث تلقائي كل 10 ثوانٍ • ${withGpsCount} لديهم GPS • ${busyCount} في توصيل</small>
           </div>
           <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
             <button type="button" class="btn btn-sm btn-outline" id="map-fit-btn">توسيط الخريطة</button>
@@ -803,7 +1024,6 @@
           <button type="button" class="subtab-pill ${mapFilters.showZones ? 'active' : ''}" id="tog-zones">المناطق</button>
         </div>
 
-        <!-- Hidden Zone Drawing Form Bar -->
         <form id="zone-draw-bar" hidden style="display:grid;gap:0.6rem;padding:0.8rem;border-radius:var(--radius-md);background:var(--surface-alt);border:1.5px solid var(--brand-orange);">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.4rem;">
             <strong style="font-size:0.88rem;color:var(--brand-orange-dark);">اضغط على الخريطة لرسم حدود المنطقة (3 نقاط على الأقل)</strong>
@@ -819,27 +1039,23 @@
           <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
             <button type="button" class="btn btn-sm btn-outline" id="zd-undo">تراجع عن نقطة</button>
             <button type="button" class="btn btn-sm btn-danger" id="zd-cancel">إلغاء الرسم</button>
-            <button type="submit" class="btn btn-sm btn-success" style="margin-inline-start:auto;">حفظ المنطقة في قاعدة البيانات ✓</button>
+            <button type="submit" class="btn btn-sm btn-success" id="zd-save-btn" style="margin-inline-start:auto;">حفظ المنطقة ✓</button>
           </div>
         </form>
 
         <div class="map-layout">
           <div id="live-ops-map" class="map-frame-box"></div>
-          <div style="display:grid;gap:0.75rem;">
-            <div class="panel" style="padding:0.8rem;">
-              <h3 style="font-size:0.9rem;">متابعة المناديب الآن (${state.drivers.length})</h3>
-              <div class="fleet-list" id="live-fleet-list">${renderLiveFleetRowsHtml()}</div>
-            </div>
+          <div class="panel" style="padding:0.8rem;">
+            <h3 style="font-size:0.9rem;">متابعة المناديب الآن (${state.drivers.length})</h3>
+            <div class="fleet-list" id="live-fleet-list">${renderLiveFleetRowsHtml()}</div>
           </div>
         </div>
       </section>
 
       <section class="panel">
-        <div class="panel-head">
-          <h2>مناطق التشغيل المرسومة (${state.zones.length})</h2>
-        </div>
+        <div class="panel-head"><h2>مناطق التشغيل المرسومة (${state.zones.length})</h2></div>
         ${state.zones.length === 0
-          ? `<div class="empty-card"><strong>لا توجد مناطق مرسومة بعد</strong><small>اضغط «+ رسم منطقة تشغيل» بالأعلى وحدد النقاط على الخريطة لحفظها وتشغيل التطبيقات بداخلها بشكل مستقل.</small></div>`
+          ? `<div class="empty-card"><strong>لا توجد مناطق مرسومة بعد</strong><small>اضغط «+ رسم منطقة تشغيل» بالأعلى وحدد النقاط على الخريطة لحفظها وتشغيل التطبيقات بداخلها.</small></div>`
           : `<div class="entity-grid">${state.zones.map(z => `
               <article class="entity-card">
                 <div class="entity-head">
@@ -853,18 +1069,9 @@
                   <span class="badge ${z.is_active ? 'badge-green' : 'badge-red'}">${z.is_active ? 'نشطة' : 'متوقفة'}</span>
                 </div>
                 <div style="display:grid;gap:0.45rem;font-size:0.83rem;">
-                  <label style="display:flex;justify-content:space-between;align-items:center;">
-                    <span>تشغيل المنطقة بالكامل</span>
-                    <label class="switch"><input type="checkbox" data-z-tog="is_active" data-zid="${esc(z.id)}" ${z.is_active ? 'checked' : ''}><span class="switch-track"></span></label>
-                  </label>
-                  <label style="display:flex;justify-content:space-between;align-items:center;">
-                    <span>سِكّة مطاعم وفود بالمنطقة</span>
-                    <label class="switch"><input type="checkbox" data-z-tog="restaurants_enabled" data-zid="${esc(z.id)}" ${z.restaurants_enabled ? 'checked' : ''}><span class="switch-track"></span></label>
-                  </label>
-                  <label style="display:flex;justify-content:space-between;align-items:center;">
-                    <span>تطبيق المندوب بالمنطقة</span>
-                    <label class="switch"><input type="checkbox" data-z-tog="delivery_enabled" data-zid="${esc(z.id)}" ${z.delivery_enabled ? 'checked' : ''}><span class="switch-track"></span></label>
-                  </label>
+                  <label style="display:flex;justify-content:space-between;align-items:center;"><span>تشغيل المنطقة بالكامل</span><label class="switch"><input type="checkbox" data-z-tog="is_active" data-zid="${esc(z.id)}" ${z.is_active ? 'checked' : ''}><span class="switch-track"></span></label></label>
+                  <label style="display:flex;justify-content:space-between;align-items:center;"><span>سِكّة مطاعم وفود بالمنطقة</span><label class="switch"><input type="checkbox" data-z-tog="restaurants_enabled" data-zid="${esc(z.id)}" ${z.restaurants_enabled ? 'checked' : ''}><span class="switch-track"></span></label></label>
+                  <label style="display:flex;justify-content:space-between;align-items:center;"><span>تطبيق المندوب بالمنطقة</span><label class="switch"><input type="checkbox" data-z-tog="delivery_enabled" data-zid="${esc(z.id)}" ${z.delivery_enabled ? 'checked' : ''}><span class="switch-track"></span></label></label>
                 </div>
                 <div class="entity-actions">
                   <button type="button" class="btn btn-sm btn-outline" data-focus-zone="${esc(z.id)}">عرض على الخريطة</button>
@@ -883,7 +1090,6 @@
     bindFleetRowButtons();
     startFleetPolling();
 
-    // Filter buttons
     root.querySelectorAll('[data-dm]').forEach(btn => btn.addEventListener('click', () => {
       mapFilters.driverMode = btn.dataset.dm;
       root.querySelectorAll('[data-dm]').forEach(x => x.classList.toggle('active', x.dataset.dm === mapFilters.driverMode));
@@ -894,22 +1100,17 @@
     root.querySelector('#tog-zones')?.addEventListener('click', (e) => { mapFilters.showZones = !mapFilters.showZones; e.currentTarget.classList.toggle('active', mapFilters.showZones); activeMap?.setFilters(mapFilters); });
     root.querySelector('#map-fit-btn')?.addEventListener('click', () => activeMap?.fitAll());
 
-    // Zone drawing controls
     const drawBar = document.getElementById('zone-draw-bar');
     root.querySelector('#start-draw-zone-btn')?.addEventListener('click', () => {
-      drawBar.hidden = false;
-      activeMap?.startDrawing();
+      drawBar.hidden = false; activeMap?.startDrawing();
       toast('اضغط على الخريطة لتحديد نقاط حدود المنطقة');
     });
     root.querySelector('#zd-undo')?.addEventListener('click', () => activeMap?.undoPoint());
-    root.querySelector('#zd-cancel')?.addEventListener('click', () => {
-      activeMap?.cancelDrawing();
-      drawBar.hidden = true;
-    });
+    root.querySelector('#zd-cancel')?.addEventListener('click', () => { activeMap?.cancelDrawing(); drawBar.hidden = true; });
     drawBar?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const pts = activeMap?.getDraftPoints() || [];
-      if (pts.length < 3) return toast('حدد 3 نقاط على الأقل على الخريطة لرسم المنطقة', 'orange');
+      if (pts.length < 3) return toast('حدد 3 نقاط على الأقل على الخريطة', 'orange');
       const area = window.SekkaMap.computePolygonAreaKm2(pts);
       const ok = await runAction('zone_create', {
         name_ar: document.getElementById('zd-name').value.trim(),
@@ -917,26 +1118,37 @@
         color: document.getElementById('zd-color').value,
         polygon: pts,
         area_km2: Number(area.toFixed(2))
-      }, 'تم حفظ المنطقة في قاعدة البيانات ✓');
+      }, 'تم حفظ المنطقة بنجاح ✓', {
+        triggerEl: document.getElementById('zd-save-btn'),
+        optimisticFn: (res) => { if (res.zone) state.zones.unshift(res.zone); }
+      });
       if (ok) { activeMap?.cancelDrawing(); drawBar.hidden = true; }
     });
 
-    // Zone switches & delete
-    root.querySelectorAll('[data-z-tog]').forEach(inp => inp.addEventListener('change', async () => {
-      await runAction('zone_toggle', { zoneId: inp.dataset.zid, [inp.dataset.zTog]: inp.checked }, 'تم تحديث المنطقة ✓');
+    root.querySelectorAll('[data-z-tog]').forEach(inp => inp.addEventListener('change', () => {
+      const zid = inp.dataset.zid, field = inp.dataset.zTog, val = inp.checked;
+      runAction('zone_toggle', { zoneId: zid, [field]: val }, 'تم تحديث المنطقة ✓', {
+        triggerEl: inp,
+        fullRefresh: false,
+        optimisticFn: () => { const z = state.zones.find(x => x.id === zid); if (z) z[field] = val; activeMap?.refresh(state); }
+      });
     }));
     root.querySelectorAll('[data-focus-zone]').forEach(btn => btn.addEventListener('click', () => {
       const z = state.zones.find(x => x.id === btn.dataset.focusZone);
       if (z) { activeMap?.focusZone(z); document.getElementById('live-ops-map')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
     }));
-    root.querySelectorAll('[data-del-zone]').forEach(btn => btn.addEventListener('click', async () => {
-      if (!confirm('هل تريد حذف منطقة التشغيل هذه نهائياً؟')) return;
-      await runAction('zone_delete', { zoneId: btn.dataset.delZone }, 'تم حذف المنطقة نهائياً');
+    root.querySelectorAll('[data-del-zone]').forEach(btn => btn.addEventListener('click', () => {
+      if (!confirm('حذف منطقة التشغيل هذه نهائياً؟')) return;
+      const zid = btn.dataset.delZone;
+      runAction('zone_delete', { zoneId: zid }, 'تم حذف المنطقة ✓', {
+        triggerEl: btn,
+        optimisticFn: () => { state.zones = state.zones.filter(x => x.id !== zid); }
+      });
     }));
   }
 
   // ============================================================================
-  // 3. COURIERS, REAL DOCUMENTS & SUPPORT TICKETS (المناديب والمستندات)
+  // 3. COURIERS, REAL DOCUMENTS & SUPPORT TICKETS
   // ============================================================================
   function renderCouriersView(root) {
     const tab = subTab.couriers;
@@ -985,7 +1197,6 @@
     root.querySelectorAll('[data-ct]').forEach(b => b.addEventListener('click', () => { subTab.couriers = b.dataset.ct; renderCouriersView(root); }));
     root.querySelector('#couriers-mobile-search')?.addEventListener('input', (e) => { searchText = e.target.value; renderCouriersView(root); });
 
-    // Bind Driver Document Thumbnails -> Pro Zoom/Rotate Viewer!
     root.querySelectorAll('[data-drv-doc-open]').forEach(el => {
       el.addEventListener('click', () => {
         const [drvId, idxStr] = el.dataset.drvDocOpen.split('::');
@@ -1005,21 +1216,43 @@
       });
     });
 
-    // Driver Review & Delete buttons
     root.querySelectorAll('[data-drv-action]').forEach(btn => {
       btn.addEventListener('click', async () => {
         const [drvId, act] = btn.dataset.drvAction.split('::');
+        const drv = state.drivers.find(x => x.id === drvId);
         if (act === 'delete') {
           if (!confirm('تحذير: سيتم حذف المندوب وجميع مستنداته وصوره نهائياً من قاعدة البيانات. هل أنت متأكد؟')) return;
-          await runAction('driver_delete', { driverId: drvId }, 'تم حذف المندوب وجميع مستنداته نهائياً');
+          await runAction('driver_delete', { driverId: drvId }, 'تم حذف المندوب وجميع مستنداته نهائياً ✓', {
+            triggerEl: btn,
+            optimisticFn: () => { state.drivers = state.drivers.filter(x => x.id !== drvId); }
+          });
         } else if (act === 'edit') {
           openDriverEditModal(drvId);
         } else if (act === 'rejected' || act === 'needs_correction') {
           const note = prompt('اكتب سبب الرفض أو التعديل المطلوب (سيظهر للمندوب في التطبيق):', '');
           if (note === null) return;
-          await runAction('driver_review', { driverId: drvId, status: act, note }, 'تم تحديث حالة المندوب ✓');
+          await runAction('driver_review', { driverId: drvId, status: act, note }, 'تم تحديث حالة المندوب ✓', {
+            triggerEl: btn,
+            optimisticFn: () => {
+              if (!drv) return;
+              drv.account_status = act === 'rejected' ? 'rejected' : 'pending';
+              if (drv.latest_request) drv.latest_request.administrator_notes_ar = note;
+            }
+          });
         } else {
-          await runAction('driver_review', { driverId: drvId, status: act }, act === 'approved' ? 'تم اعتماد وتفعيل المندوب في التطبيق ✓' : 'تم تحديث حالة المندوب ✓');
+          await runAction('driver_review', { driverId: drvId, status: act }, act === 'approved' ? 'تم اعتماد وتفعيل المندوب في التطبيق فوراً ✓' : 'تم تحديث حالة المندوب ✓', {
+            triggerEl: btn,
+            optimisticFn: () => {
+              if (!drv) return;
+              drv.account_status = act;
+              if (act === 'approved') {
+                drv.verification_status = 'verified';
+                (drv.documents || []).forEach(doc => { doc.verification_status = 'verified'; doc.rejection_reason = null; });
+              } else if (act === 'suspended') {
+                drv.availability_status = 'offline';
+              }
+            }
+          });
         }
       });
     });
@@ -1046,9 +1279,7 @@
               return `
                 <div class="doc-thumb-card" data-drv-doc-open="${esc(d.id)}::${idx}" title="اضغط للتكبير والتدوير">
                   <div class="doc-thumb-img-wrap">
-                    ${doc.signed_url
-                      ? `<img src="${esc(doc.signed_url)}" alt="${esc(label)}" loading="lazy">`
-                      : `<span style="color:#aaa;font-size:0.72rem;">ملف</span>`}
+                    ${doc.signed_url ? `<img src="${esc(doc.signed_url)}" alt="${esc(label)}" loading="lazy">` : `<span style="color:#aaa;font-size:0.72rem;">ملف</span>`}
                     <span class="doc-thumb-status-dot ${esc(doc.verification_status)}">${esc(stLabel)}</span>
                   </div>
                   <div class="doc-thumb-caption">${esc(label)}</div>
@@ -1118,11 +1349,11 @@
             </select>
           </div>
         </div>
-        <button type="submit" class="btn btn-primary">حفظ التعديلات في قاعدة البيانات</button>
+        <button type="submit" class="btn btn-primary" id="de-save-btn">حفظ التعديلات في قاعدة البيانات ✓</button>
       </form>`;
     document.getElementById('drv-edit-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const ok = await runAction('driver_update', {
+      const patch = {
         driverId: d.id,
         full_name: document.getElementById('de-name').value.trim(),
         phone: document.getElementById('de-phone').value.trim(),
@@ -1130,7 +1361,11 @@
         vehicle_model: document.getElementById('de-vmodel').value.trim() || null,
         vehicle_plate_number: document.getElementById('de-plate').value.trim() || null,
         availability_status: document.getElementById('de-av').value
-      }, 'تم تحديث بيانات المندوب ✓');
+      };
+      const ok = await runAction('driver_update', patch, 'تم تحديث بيانات المندوب ✓', {
+        triggerEl: document.getElementById('de-save-btn'),
+        optimisticFn: () => Object.assign(d, patch)
+      });
       if (ok) document.getElementById('detail-modal').close();
     });
     document.getElementById('detail-modal').showModal();
@@ -1165,19 +1400,37 @@
     root.querySelectorAll('.ticket-reply-form').forEach(f => f.addEventListener('submit', async (e) => {
       e.preventDefault();
       const inp = f.querySelector('input');
+      const btn = f.querySelector('button[type="submit"]');
       const text = inp.value.trim();
       if (!text) return;
-      await runAction('support_reply', { ticketId: f.dataset.tid, message_text: text }, 'تم إرسال الرد للمندوب ✓');
+      const tid = f.dataset.tid;
+      await runAction('support_reply', { ticketId: tid, message_text: text }, 'تم إرسال الرد للمندوب ✓', {
+        triggerEl: btn,
+        optimisticFn: () => {
+          const t = state.supportTickets.find(x => x.id === tid);
+          if (t) { t.messages = t.messages || []; t.messages.push({ sender_role: 'support', message_text: text, created_at: new Date().toISOString() }); }
+        }
+      });
     }));
-    root.querySelectorAll('[data-t-close]').forEach(b => b.addEventListener('click', () => runAction('support_status', { ticketId: b.dataset.tClose, status: 'resolved' }, 'تم إغلاق التذكرة')));
-    root.querySelectorAll('[data-t-del]').forEach(b => b.addEventListener('click', async () => {
+    root.querySelectorAll('[data-t-close]').forEach(b => b.addEventListener('click', () => {
+      const tid = b.dataset.tClose;
+      runAction('support_status', { ticketId: tid, status: 'resolved' }, 'تم إغلاق التذكرة ✓', {
+        triggerEl: b,
+        optimisticFn: () => { const t = state.supportTickets.find(x => x.id === tid); if (t) t.status = 'resolved'; }
+      });
+    }));
+    root.querySelectorAll('[data-t-del]').forEach(b => b.addEventListener('click', () => {
       if (!confirm('حذف تذكرة الدعم ورسائلها نهائياً؟')) return;
-      await runAction('support_delete', { ticketId: b.dataset.tDel }, 'تم حذف التذكرة');
+      const tid = b.dataset.tDel;
+      runAction('support_delete', { ticketId: tid }, 'تم حذف التذكرة ✓', {
+        triggerEl: b,
+        optimisticFn: () => { state.supportTickets = state.supportTickets.filter(x => x.id !== tid); }
+      });
     }));
   }
 
   // ============================================================================
-  // 4. PARTNERS (RESTAURANTS + SUPERMARKETS + BRANCHES + DOCS + WEB APPS)
+  // 4. PARTNERS (RESTAURANTS + SUPERMARKETS + BRANCHES + DOCS + NOTES + WEB APPS)
   // ============================================================================
   function renderPartnersView(root) {
     const tab = subTab.partners;
@@ -1238,24 +1491,45 @@
     root.querySelectorAll('[data-rest-act]').forEach(btn => {
       btn.addEventListener('click', async () => {
         const [rid, act] = btn.dataset.restAct.split('::');
+        const r = state.restaurants.find(x => x.id === rid);
         if (act === 'delete') {
           if (!confirm('حذف الشريك وجميع فروعه ومستنداته نهائياً من قاعدة البيانات؟')) return;
-          await runAction('restaurant_delete', { restaurantId: rid }, 'تم حذف الشريك نهائياً');
+          await runAction('restaurant_delete', { restaurantId: rid }, 'تم حذف الشريك نهائياً ✓', {
+            triggerEl: btn,
+            optimisticFn: () => { state.restaurants = state.restaurants.filter(x => x.id !== rid); }
+          });
+        } else if (act === 'edit') {
+          openPartnerEditModal(rid);
         } else if (act === 'add_branch') {
           openAddBranchModal(rid);
+        } else if (act === 'internal_note') {
+          if (!r?.latest_request?.id) return toast('لا يوجد طلب تسجيل مرتبط لإضافة ملاحظة عليه', 'orange');
+          const note = prompt('ملاحظة إدارية داخلية (لا تظهر للمطعم):', '');
+          if (!note || !note.trim()) return;
+          await runAction('restaurant_internal_note', { registrationRequestId: r.latest_request.id, note: note.trim() }, 'تم حفظ الملاحظة الداخلية ✓', { triggerEl: btn });
         } else if (act === 'REJECTED' || act === 'NEEDS_CORRECTION') {
-          const note = prompt('ملاحظة للمطعم:', '');
+          const note = prompt('اكتب الملاحظة أو سبب التعديل (سيصل للمطعم كإشعار):', '');
           if (note === null) return;
-          await runAction('restaurant_review', { restaurantId: rid, status: act, note }, 'تم تحديث حالة الشريك ✓');
+          await runAction('restaurant_review', { restaurantId: rid, status: act, note }, 'تم تحديث حالة الشريك وإبلاغه ✓', {
+            triggerEl: btn,
+            optimisticFn: () => { if (r) { r.verification_status = act; r.is_active = false; } }
+          });
         } else {
-          await runAction('restaurant_review', { restaurantId: rid, status: act }, act === 'APPROVED' ? 'تم قبول وتفعيل الشريك في التطبيق ✓' : 'تم تحديث حالة الشريك');
+          await runAction('restaurant_review', { restaurantId: rid, status: act }, act === 'APPROVED' ? 'تم قبول وتفعيل الشريك في التطبيق فوراً ✓' : 'تم تحديث حالة الشريك ✓', {
+            triggerEl: btn,
+            optimisticFn: () => { if (r) { r.verification_status = act; r.is_active = act === 'APPROVED'; } }
+          });
         }
       });
     });
 
-    root.querySelectorAll('[data-del-branch]').forEach(b => b.addEventListener('click', async () => {
+    root.querySelectorAll('[data-tog-branch]').forEach(b => b.addEventListener('click', () => {
+      const [branchId, next] = b.dataset.togBranch.split('::');
+      runAction('branch_toggle', { branchId, is_active: next === 'true' }, 'تم تحديث حالة الفرع ✓', { triggerEl: b });
+    }));
+    root.querySelectorAll('[data-del-branch]').forEach(b => b.addEventListener('click', () => {
       if (!confirm('حذف هذا الفرع نهائياً؟')) return;
-      await runAction('branch_delete', { branchId: b.dataset.delBranch }, 'تم حذف الفرع');
+      runAction('branch_delete', { branchId: b.dataset.delBranch }, 'تم حذف الفرع ✓', { triggerEl: b });
     }));
 
     bindWebAppEvents(root);
@@ -1264,6 +1538,7 @@
   function renderPartnerCardHtml(r) {
     const docs = r.documents || [];
     const branches = r.branches || [];
+    const notes = r.internal_notes || [];
     return `
       <article class="entity-card">
         <div class="entity-head">
@@ -1274,20 +1549,30 @@
           ${statusBadge(r.verification_status)}
         </div>
         <div class="entity-info-chips">
-          <span class="info-chip" dir="ltr">${esc(r.contact_phone || '')}</span>
+          <a class="info-chip" href="tel:${esc(r.contact_phone || '')}" dir="ltr">${esc(r.contact_phone || '')}</a>
           ${r.email ? `<span class="info-chip" dir="ltr">${esc(r.email)}</span>` : ''}
           <span class="info-chip">${r.is_active ? 'نشط ✓' : 'متوقف'}</span>
           <span class="info-chip">${branches.length} فرع</span>
+          ${r.allow_resubmission ? `<span class="info-chip" style="color:var(--brand-orange-dark);">مسموح بإعادة الرفع</span>` : ''}
         </div>
 
         ${branches.length ? `
         <div style="display:grid;gap:0.35rem;">
           <strong style="font-size:0.78rem;color:var(--text-muted);">الفروع المرتبطة:</strong>
           ${branches.map(b => `
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;padding:0.42rem 0.6rem;border-radius:var(--radius-sm);background:var(--surface-alt);font-size:0.78rem;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;padding:0.42rem 0.6rem;border-radius:var(--radius-sm);background:var(--surface-alt);font-size:0.78rem;flex-wrap:wrap;">
               <span><strong>${esc(b.name_ar)}</strong> — ${esc(b.address_ar || '')}</span>
-              <button type="button" class="btn btn-xs btn-danger" data-del-branch="${esc(b.id)}">حذف</button>
+              <div style="display:flex;gap:0.3rem;">
+                <button type="button" class="btn btn-xs btn-outline" data-tog-branch="${esc(b.id)}::${!b.is_active}">${b.is_active ? 'إيقاف' : 'تفعيل'}</button>
+                <button type="button" class="btn btn-xs btn-danger" data-del-branch="${esc(b.id)}">حذف</button>
+              </div>
             </div>`).join('')}
+        </div>` : ''}
+
+        ${notes.length ? `
+        <div style="font-size:0.76rem;background:var(--surface-alt);padding:0.45rem 0.6rem;border-radius:var(--radius-sm);">
+          <strong>ملاحظات إدارية داخلية:</strong>
+          ${notes.slice(0, 2).map(n => `<div>• ${esc(n.internal_note)}</div>`).join('')}
         </div>` : ''}
 
         ${docs.length ? `
@@ -1307,11 +1592,51 @@
 
         <div class="entity-actions">
           ${r.verification_status !== 'APPROVED' ? `<button type="button" class="btn btn-sm btn-success" data-rest-act="${esc(r.id)}::APPROVED">اعتماد وتفعيل ✓</button>` : ''}
+          <button type="button" class="btn btn-sm btn-orange" data-rest-act="${esc(r.id)}::NEEDS_CORRECTION">طلب تعديل</button>
           <button type="button" class="btn btn-sm btn-outline" data-rest-act="${esc(r.id)}::add_branch">+ فرع</button>
-          <button type="button" class="btn btn-sm btn-orange" data-rest-act="${esc(r.id)}::SUSPENDED">إيقاف</button>
+          <button type="button" class="btn btn-sm btn-outline" data-rest-act="${esc(r.id)}::edit">تعديل</button>
+          <button type="button" class="btn btn-sm btn-outline" data-rest-act="${esc(r.id)}::internal_note">ملاحظة</button>
           <button type="button" class="btn btn-sm btn-danger" data-rest-act="${esc(r.id)}::delete">حذف نهائي</button>
         </div>
       </article>`;
+  }
+
+  function openPartnerEditModal(rid) {
+    const r = state.restaurants.find(x => x.id === rid);
+    if (!r) return;
+    document.getElementById('dm-title').textContent = `تعديل بيانات الشريك: ${r.name_ar}`;
+    document.getElementById('dm-body').innerHTML = `
+      <form id="rest-edit-form" style="display:grid;gap:0.7rem;">
+        <div class="form-grid-2">
+          <div class="field"><label>اسم المطعم / السوبر ماركت</label><input class="input" id="re-name" value="${esc(r.name_ar)}" required></div>
+          <div class="field"><label>التصنيف</label><input class="input" id="re-cat" value="${esc(r.category_ar || '')}"></div>
+        </div>
+        <div class="form-grid-2">
+          <div class="field"><label>اسم المالك</label><input class="input" id="re-owner" value="${esc(r.owner_full_name_ar || '')}"></div>
+          <div class="field"><label>رقم الهاتف</label><input class="input" id="re-phone" dir="ltr" value="${esc(r.contact_phone || '')}"></div>
+        </div>
+        <label style="display:flex;justify-content:space-between;align-items:center;"><span>الحساب نشط ويستقبل طلبات</span><label class="switch"><input type="checkbox" id="re-active" ${r.is_active ? 'checked' : ''}><span class="switch-track"></span></label></label>
+        <label style="display:flex;justify-content:space-between;align-items:center;"><span>السماح بإعادة رفع المستندات</span><label class="switch"><input type="checkbox" id="re-resub" ${r.allow_resubmission ? 'checked' : ''}><span class="switch-track"></span></label></label>
+        <button type="submit" class="btn btn-primary" id="re-save-btn">حفظ التعديلات ✓</button>
+      </form>`;
+    document.getElementById('rest-edit-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const patch = {
+        restaurantId: r.id,
+        name_ar: document.getElementById('re-name').value.trim(),
+        category_ar: document.getElementById('re-cat').value.trim(),
+        owner_full_name_ar: document.getElementById('re-owner').value.trim(),
+        contact_phone: document.getElementById('re-phone').value.trim(),
+        is_active: document.getElementById('re-active').checked,
+        allow_resubmission: document.getElementById('re-resub').checked
+      };
+      const ok = await runAction('restaurant_update', patch, 'تم تحديث بيانات الشريك ✓', {
+        triggerEl: document.getElementById('re-save-btn'),
+        optimisticFn: () => Object.assign(r, patch)
+      });
+      if (ok) document.getElementById('detail-modal').close();
+    });
+    document.getElementById('detail-modal').showModal();
   }
 
   function openAddBranchModal(restaurantId) {
@@ -1328,7 +1653,7 @@
           <div class="field"><label>خط العرض (Lat)</label><input class="input" id="ab-lat" type="number" step="any" value="30.0444"></div>
           <div class="field"><label>خط الطول (Lng)</label><input class="input" id="ab-lng" type="number" step="any" value="31.2357"></div>
         </div>
-        <button type="submit" class="btn btn-primary">حفظ الفرع في قاعدة البيانات</button>
+        <button type="submit" class="btn btn-primary" id="ab-save-btn">حفظ الفرع في قاعدة البيانات ✓</button>
       </form>`;
     document.getElementById('add-branch-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1340,7 +1665,7 @@
         operating_hours_ar: document.getElementById('ab-hours').value.trim(),
         pickup_latitude: Number(document.getElementById('ab-lat').value),
         pickup_longitude: Number(document.getElementById('ab-lng').value)
-      }, 'تمت إضافة الفرع بنجاح ✓');
+      }, 'تمت إضافة الفرع بنجاح ✓', { triggerEl: document.getElementById('ab-save-btn') });
       if (ok) document.getElementById('detail-modal').close();
     });
     document.getElementById('detail-modal').showModal();
@@ -1360,7 +1685,7 @@
           ${statusBadge(app.status)}
         </div>
         <div class="entity-info-chips">
-          <span class="info-chip" dir="ltr">${esc(app.phone)}</span>
+          <a class="info-chip" href="tel:${esc(app.phone)}" dir="ltr">${esc(app.phone)}</a>
           ${app.address_ar ? `<span class="info-chip">${esc(app.address_ar)}</span>` : ''}
           ${app.vehicle_type ? `<span class="info-chip">${esc(app.vehicle_type)} ${esc(app.vehicle_model || '')} • ${esc(app.vehicle_plate || '')}</span>` : ''}
         </div>
@@ -1394,20 +1719,26 @@
       });
     });
     root.querySelectorAll('[data-wa-act]').forEach(btn => {
-      btn.addEventListener('click', async () => {
+      btn.addEventListener('click', () => {
         const [id, act] = btn.dataset.waAct.split('::');
         if (act === 'delete') {
           if (!confirm('حذف هذا الطلب وصوره نهائياً؟')) return;
-          await runAction('web_app_delete', { id }, 'تم حذف الطلب نهائياً');
+          runAction('web_app_delete', { id }, 'تم حذف الطلب نهائياً ✓', {
+            triggerEl: btn,
+            optimisticFn: () => { state.webApplications = state.webApplications.filter(x => x.id !== id); }
+          });
         } else {
-          await runAction('web_app_review', { id, status: act }, 'تم تحديث حالة الطلب ✓');
+          runAction('web_app_review', { id, status: act }, 'تم تحديث حالة الطلب ✓', {
+            triggerEl: btn,
+            optimisticFn: () => { const a = state.webApplications.find(x => x.id === id); if (a) a.status = act; }
+          });
         }
       });
     });
   }
 
   // ============================================================================
-  // 5. APPS, RELEASES, WEBSITE CMS & NOTIFICATIONS (التطبيقات والموقع)
+  // 5. APPS, PRICING/POLICY, RELEASES, WEBSITE CMS & NOTIFICATIONS
   // ============================================================================
   function renderAppsView(root) {
     const tab = subTab.apps;
@@ -1421,7 +1752,7 @@
         <button type="button" class="subtab-pill ${tab === 'controls' ? 'active' : ''}" data-at="controls">التحكم والتسعير</button>
         <button type="button" class="subtab-pill ${tab === 'releases' ? 'active' : ''}" data-at="releases">رفع وتحميل التطبيق</button>
         <button type="button" class="subtab-pill ${tab === 'cms' ? 'active' : ''}" data-at="cms">محتوى الموقع</button>
-        <button type="button" class="subtab-pill ${tab === 'notify' ? 'active' : ''}" data-at="notify">إشعارات الشركاء</button>
+        <button type="button" class="subtab-pill ${tab === 'notify' ? 'active' : ''}" data-at="notify">الإشعارات (${state.notifications.length})</button>
       </div>
       <div id="apps-tab-body"></div>`;
 
@@ -1438,20 +1769,31 @@
             ${renderMasterToggleHtml('sekka_delivery_enabled', 'تطبيق المندوب', ac.sekka_delivery_enabled)}
             ${renderMasterToggleHtml('website_enabled', 'الموقع العام', ac.website_enabled)}
           </div>
+          <div class="form-grid-2">
+            ${renderMasterToggleHtml('allow_restaurant_registration', 'استقبال تسجيلات المطاعم الجديدة', ac.allow_restaurant_registration !== false)}
+            ${renderMasterToggleHtml('allow_driver_registration', 'استقبال تسجيلات المناديب الجدد', ac.allow_driver_registration !== false)}
+          </div>
           <div class="field">
             <label>رسالة الصيانة (تظهر عند إيقاف أي تطبيق أو الموقع)</label>
             <input class="input" id="ac-maint-msg" value="${esc(ac.maintenance_message_ar)}">
           </div>
           <hr style="border:0;border-top:1px solid var(--border);">
-          <h3 style="font-size:0.94rem;">إعدادات التوصيل والعمولات (قاعدة البيانات الحية)</h3>
+          <h3 style="font-size:0.94rem;">إعدادات التوصيل والعمولات وسياسة الفواتير (مباشر في قاعدة البيانات)</h3>
           <div class="form-grid-2">
             <div class="field"><label>الحد الأدنى لرسوم التوصيل (ج.م — لا يقل عن 50)</label><input class="input num" type="number" min="50" step="1" id="ps-min-fee" value="${Number(ps.min_delivery_fee || 50)}"></div>
             <div class="field"><label>المسافة الأساسية (كم)</label><input class="input num" type="number" min="0" step="0.5" id="ps-base-km" value="${Number(ps.base_distance_km || 3)}"></div>
             <div class="field"><label>سعر الكيلو الإضافي (ج.م)</label><input class="input num" type="number" min="0" step="0.5" id="ps-extra-km" value="${Number(ps.price_per_extra_km || 8)}"></div>
-            <div class="field"><label>عمولة المطعم % (اتركه فارغاً إن لم تُفعل)</label><input class="input num" type="number" min="0" max="100" step="0.5" id="ps-rest-comm" value="${ps.restaurant_commission_percent ?? ''}"></div>
-            <div class="field"><label>عمولة المندوب %</label><input class="input num" type="number" min="0" max="100" step="0.5" id="ps-drv-comm" value="${ps.driver_commission_percent ?? ''}"></div>
+            <div class="field"><label>سياسة تحصيل الفواتير بين المطعم والمندوب</label>
+              <select class="select" id="ps-inv-policy">
+                <option value="PENDING_DECISION" ${ps.invoice_collection_policy === 'PENDING_DECISION' ? 'selected' : ''}>قيد القرار (افتراضي)</option>
+                <option value="DRIVER_COLLECTS_FOR_RESTAURANT" ${ps.invoice_collection_policy === 'DRIVER_COLLECTS_FOR_RESTAURANT' ? 'selected' : ''}>المندوب يحصّل قيمة الفاتورة لصالح المطعم</option>
+                <option value="RESTAURANT_SETTLED_DIRECTLY" ${ps.invoice_collection_policy === 'RESTAURANT_SETTLED_DIRECTLY' ? 'selected' : ''}>تسوية مباشرة مع المطعم</option>
+              </select>
+            </div>
+            <div class="field"><label>عمولة المطعم % (اختياري)</label><input class="input num" type="number" min="0" max="100" step="0.5" id="ps-rest-comm" value="${ps.restaurant_commission_percent ?? ''}"></div>
+            <div class="field"><label>عمولة المندوب % (اختياري)</label><input class="input num" type="number" min="0" max="100" step="0.5" id="ps-drv-comm" value="${ps.driver_commission_percent ?? ''}"></div>
           </div>
-          <button type="submit" class="btn btn-primary">حفظ جميع إعدادات التطبيقات والتسعير ✓</button>
+          <button type="submit" class="btn btn-primary" id="ctrl-save-btn">حفظ جميع الإعدادات وتطبيقها فوراً ✓</button>
         </form>`;
 
       body.querySelectorAll('[data-master-toggle]').forEach(inp => inp.addEventListener('change', () => {
@@ -1467,17 +1809,20 @@
             sekka_restaurants_enabled: state.appControls.sekka_restaurants_enabled,
             sekka_delivery_enabled: state.appControls.sekka_delivery_enabled,
             website_enabled: state.appControls.website_enabled,
+            allow_restaurant_registration: state.appControls.allow_restaurant_registration !== false,
+            allow_driver_registration: state.appControls.allow_driver_registration !== false,
             maintenance_message_ar: document.getElementById('ac-maint-msg').value.trim()
           },
           platformSettings: {
             min_delivery_fee: Number(document.getElementById('ps-min-fee').value),
             base_distance_km: Number(document.getElementById('ps-base-km').value),
             price_per_extra_km: Number(document.getElementById('ps-extra-km').value),
+            invoice_collection_policy: document.getElementById('ps-inv-policy').value,
             restaurant_commission_percent: document.getElementById('ps-rest-comm').value,
             driver_commission_percent: document.getElementById('ps-drv-comm').value
           },
-          auditNote: 'تحديث مفاتيح التطبيقات وإعدادات التسعير'
-        }, 'تم حفظ الإعدادات وتطبيقها في قاعدة البيانات ✓');
+          auditNote: 'تحديث مفاتيح التطبيقات والتسعير وسياسة الفواتير'
+        }, 'تم حفظ وتطبيق الإعدادات فوراً ✓', { triggerEl: document.getElementById('ctrl-save-btn') });
       });
     } else if (tab === 'releases') {
       const renderRelCard = (key, title) => {
@@ -1544,7 +1889,7 @@
             updatedAt: new Date().toISOString()
           }
         };
-        await runAction('app_controls_save', { appControls: { app_releases: nextRel }, auditNote: `تحديث إصدار ${key}` }, 'تم نشر إصدار التطبيق على الموقع بنجاح ✓');
+        await runAction('app_controls_save', { appControls: { app_releases: nextRel }, auditNote: `تحديث إصدار ${key}` }, 'تم نشر إصدار التطبيق على الموقع ✓', { triggerEl: form.querySelector('button[type="submit"]') });
       }));
     } else if (tab === 'cms') {
       body.innerHTML = `
@@ -1562,7 +1907,7 @@
             <div class="field"><label>رقم الهاتف للدعم</label><input class="input" dir="ltr" id="cms-phone" value="${esc(cms.supportPhone || '')}"></div>
             <div class="field"><label>رقم واتساب</label><input class="input" dir="ltr" id="cms-wa" value="${esc(cms.supportWhatsapp || '')}"></div>
           </div>
-          <button type="submit" class="btn btn-primary">حفظ تحديثات الموقع العام ✓</button>
+          <button type="submit" class="btn btn-primary" id="cms-save-btn">حفظ تحديثات الموقع العام ✓</button>
         </form>`;
       body.querySelector('#cms-form').addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -1580,12 +1925,12 @@
             }
           },
           auditNote: 'تحديث محتوى الموقع العام'
-        }, 'تم تحديث الموقع العام في قاعدة البيانات ✓');
+        }, 'تم تحديث الموقع العام فوراً ✓', { triggerEl: document.getElementById('cms-save-btn') });
       });
     } else if (tab === 'notify') {
       body.innerHTML = `
         <form id="notify-form" class="panel">
-          <h2>إرسال إشعار فوري لتطبيق الشركاء والمطاعم</h2>
+          <h2>إرسال إشعار فوري لتطبيق المطاعم والسوبر ماركت</h2>
           <div class="field">
             <label>المستهدف</label>
             <select class="select" id="nf-target">
@@ -1595,22 +1940,40 @@
           </div>
           <div class="field"><label>عنوان الإشعار</label><input class="input" id="nf-title" required placeholder="مثلاً: تحديث مهم للتوصيل"></div>
           <div class="field"><label>نص الرسالة</label><textarea class="input" rows="3" id="nf-body" required placeholder="اكتب تفاصيل الإشعار..."></textarea></div>
-          <button type="submit" class="btn btn-primary">إرسال الإشعار الآن ✓</button>
-        </form>`;
+          <button type="submit" class="btn btn-primary" id="nf-send-btn">إرسال الإشعار الآن ✓</button>
+        </form>
+        <div class="panel" style="margin-top:0.75rem;">
+          <h3>سجل الإشعارات المرسلة (${state.notifications.length})</h3>
+          ${state.notifications.length === 0
+            ? `<div class="empty-card"><strong>لا توجد إشعارات مرسلة بعد</strong></div>`
+            : `<div style="display:grid;gap:0.45rem;">${state.notifications.map(n => `
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;padding:0.6rem 0.75rem;border-radius:var(--radius-md);background:var(--surface-alt);border:1px solid var(--border);font-size:0.82rem;">
+                  <div><strong>${esc(n.title_ar)}</strong> — <small>${esc(n.restaurant_name)} • ${fmtTime(n.created_at)}</small><div style="color:var(--text-muted);">${esc(n.body_ar)}</div></div>
+                  <button type="button" class="btn btn-xs btn-danger" data-del-notif="${esc(n.id)}">حذف</button>
+                </div>`).join('')}</div>`}
+        </div>`;
+
       body.querySelector('#notify-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const res = await runAction('restaurant_notify', {
           restaurantId: document.getElementById('nf-target').value || null,
           title_ar: document.getElementById('nf-title').value.trim(),
           body_ar: document.getElementById('nf-body').value.trim()
-        }, null, false);
+        }, null, { triggerEl: document.getElementById('nf-send-btn') });
         if (res) { toast(`تم إرسال الإشعار إلى ${res.count} شريك ✓`, 'success'); e.target.reset(); }
       });
+      body.querySelectorAll('[data-del-notif]').forEach(b => b.addEventListener('click', () => {
+        const nid = b.dataset.delNotif;
+        runAction('notification_delete', { notificationId: nid }, 'تم حذف الإشعار ✓', {
+          triggerEl: b,
+          optimisticFn: () => { state.notifications = state.notifications.filter(x => x.id !== nid); }
+        });
+      }));
     }
   }
 
   // ============================================================================
-  // 6. SYSTEM: OWNER ADMINS, AUDIT LOG & BULK CLEANUP (الإدارة والنظام)
+  // 6. SYSTEM: AUTH USERS (CONFIRM/BAN/DELETE), OWNER ADMINS, AUDIT & CLEANUP
   // ============================================================================
   function renderSystemView(root) {
     const isOwner = Boolean(state.me?.isOwner);
@@ -1618,8 +1981,9 @@
 
     root.innerHTML = `
       <div class="subtabs-bar">
-        ${isOwner ? `<button type="button" class="subtab-pill ${tab === 'admins' ? 'active' : ''}" data-st="admins">المشرفون (${state.admins.length})</button>` : ''}
-        <button type="button" class="subtab-pill ${tab === 'audit' ? 'active' : ''}" data-st="audit">سجل التدقيق (${state.auditLogs.length})</button>
+        ${isOwner ? `<button type="button" class="subtab-pill ${tab === 'users' ? 'active' : ''}" data-st="users">حسابات التطبيقات <span class="subtab-count">${state.authUsers.length}</span></button>` : ''}
+        ${isOwner ? `<button type="button" class="subtab-pill ${tab === 'admins' ? 'active' : ''}" data-st="admins">المشرفون <span class="subtab-count">${state.admins.length}</span></button>` : ''}
+        <button type="button" class="subtab-pill ${tab === 'audit' ? 'active' : ''}" data-st="audit">سجل التدقيق <span class="subtab-count">${state.auditLogs.length}</span></button>
         ${isOwner ? `<button type="button" class="subtab-pill ${tab === 'cleanup' ? 'active' : ''}" data-st="cleanup">حذف وتنظيف البيانات</button>` : ''}
       </div>
       <div id="sys-tab-body"></div>`;
@@ -1627,7 +1991,74 @@
     root.querySelectorAll('[data-st]').forEach(b => b.addEventListener('click', () => { subTab.system = b.dataset.st; renderSystemView(root); }));
     const body = root.querySelector('#sys-tab-body');
 
-    if (tab === 'admins' && isOwner) {
+    if (tab === 'users' && isOwner) {
+      body.innerHTML = `
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>إدارة حسابات الدخول بالتطبيقات (${state.authUsers.length})</h2>
+              <small style="color:var(--text-muted);">التأكيد التلقائي للبريد مفعّل الآن • يمكنك تأكيد أي حساب أو تغيير نوعه أو حذفه بالكامل بضغطة واحدة.</small>
+            </div>
+          </div>
+          ${state.authUsers.length === 0
+            ? `<div class="empty-card"><strong>لا توجد حسابات مسجلة في التطبيقات بعد</strong></div>`
+            : `<div class="entity-grid">${state.authUsers.map(u => {
+                const confirmed = Boolean(u.email_confirmed_at);
+                const banned = Boolean(u.banned_until && new Date(u.banned_until).getTime() > Date.now());
+                return `
+                  <article class="entity-card">
+                    <div class="entity-head">
+                      <div class="entity-meta">
+                        <strong>${esc(u.full_name || u.email)}</strong>
+                        <small dir="ltr">${esc(u.email)}</small>
+                      </div>
+                      <span class="badge ${banned ? 'badge-red' : confirmed ? 'badge-green' : 'badge-orange'}">${banned ? 'محظور' : confirmed ? 'بريد مؤكد ✓' : 'غير مؤكد'}</span>
+                    </div>
+                    <div class="entity-info-chips">
+                      <span class="info-chip">النوع: ${esc(u.account_type === 'RESTAURANT' ? 'مطعم / شريك' : u.account_type === 'ADMIN' ? 'إدارة' : 'مندوب')}</span>
+                      ${u.phone ? `<span class="info-chip" dir="ltr">${esc(u.phone)}</span>` : ''}
+                      <span class="info-chip">تسجيل: ${fmtTime(u.created_at)}</span>
+                    </div>
+                    <div class="entity-actions">
+                      ${!confirmed ? `<button type="button" class="btn btn-sm btn-success" data-u-confirm="${esc(u.id)}">تأكيد البريد الآن ✓</button>` : ''}
+                      <button type="button" class="btn btn-sm btn-outline" data-u-role="${esc(u.id)}::${u.account_type === 'RESTAURANT' ? 'DRIVER' : 'RESTAURANT'}">تحويل إلى ${u.account_type === 'RESTAURANT' ? 'مندوب' : 'مطعم'}</button>
+                      <button type="button" class="btn btn-sm btn-orange" data-u-ban="${esc(u.id)}::${!banned}">${banned ? 'فك الحظر' : 'حظر'}</button>
+                      <button type="button" class="btn btn-sm btn-danger" data-u-del="${esc(u.id)}">حذف الحساب نهائياً</button>
+                    </div>
+                  </article>`;
+              }).join('')}</div>`}
+        </div>`;
+
+      body.querySelectorAll('[data-u-confirm]').forEach(b => b.addEventListener('click', () => {
+        const userId = b.dataset.uConfirm;
+        runAction('auth_user_confirm', { userId }, 'تم تأكيد البريد الإلكتروني للحساب فوراً ✓', {
+          triggerEl: b,
+          optimisticFn: () => { const u = state.authUsers.find(x => x.id === userId); if (u) u.email_confirmed_at = new Date().toISOString(); }
+        });
+      }));
+      body.querySelectorAll('[data-u-role]').forEach(b => b.addEventListener('click', () => {
+        const [userId, account_type] = b.dataset.uRole.split('::');
+        runAction('auth_user_role', { userId, account_type }, 'تم تغيير نوع الحساب ✓', {
+          triggerEl: b,
+          optimisticFn: () => { const u = state.authUsers.find(x => x.id === userId); if (u) u.account_type = account_type; }
+        });
+      }));
+      body.querySelectorAll('[data-u-ban]').forEach(b => b.addEventListener('click', () => {
+        const [userId, next] = b.dataset.uBan.split('::');
+        runAction('auth_user_ban', { userId, ban: next === 'true' }, next === 'true' ? 'تم حظر الحساب' : 'تم فك الحظر ✓', { triggerEl: b });
+      }));
+      body.querySelectorAll('[data-u-del]').forEach(b => b.addEventListener('click', () => {
+        if (!confirm('تحذير: سيتم حذف هذا الحساب بالكامل (بيانات الدخول + ملف المندوب/المطعم + جميع المستندات) نهائياً. هل أنت متأكد؟')) return;
+        const userId = b.dataset.uDel;
+        runAction('auth_user_delete', { userId }, 'تم حذف الحساب نهائياً من النظام ✓', {
+          triggerEl: b,
+          optimisticFn: () => {
+            state.authUsers = state.authUsers.filter(x => x.id !== userId);
+            state.drivers = state.drivers.filter(x => x.id !== userId);
+          }
+        });
+      }));
+    } else if (tab === 'admins' && isOwner) {
       body.innerHTML = `
         <form id="add-admin-form" class="panel">
           <h2>إضافة مشرف بحساب Google الرسمي (للمالك فقط)</h2>
@@ -1637,7 +2068,7 @@
             <div class="field"><label>الاسم</label><input class="input" id="adm-name" required placeholder="اسم المشرف"></div>
           </div>
           <div class="field"><label>الدور</label><input class="input" id="adm-role" value="مشرف تشغيل ومتابعة"></div>
-          <button type="submit" class="btn btn-primary">+ إضافة المشرف إلى قاعدة البيانات</button>
+          <button type="submit" class="btn btn-primary" id="adm-add-btn">+ إضافة المشرف إلى قاعدة البيانات ✓</button>
         </form>
         <div class="panel" style="margin-top:0.75rem;">
           <h3>المشرفون المعتمدون حالياً (${state.admins.length})</h3>
@@ -1665,16 +2096,20 @@
           email: document.getElementById('adm-email').value.trim(),
           display_name: document.getElementById('adm-name').value.trim(),
           role_label: document.getElementById('adm-role').value.trim()
-        }, 'تمت إضافة المشرف بنجاح ✓');
+        }, 'تمت إضافة المشرف بنجاح ✓', { triggerEl: document.getElementById('adm-add-btn') });
         if (ok) e.target.reset();
       });
       body.querySelectorAll('[data-adm-tog]').forEach(b => b.addEventListener('click', () => {
         const [adminId, next] = b.dataset.admTog.split('::');
-        runAction('admin_toggle', { adminId, is_active: next === 'true' }, 'تم تحديث حالة المشرف');
+        runAction('admin_toggle', { adminId, is_active: next === 'true' }, 'تم تحديث حالة المشرف ✓', { triggerEl: b });
       }));
-      body.querySelectorAll('[data-adm-del]').forEach(b => b.addEventListener('click', async () => {
+      body.querySelectorAll('[data-adm-del]').forEach(b => b.addEventListener('click', () => {
         if (!confirm('حذف صلاحية هذا المشرف نهائياً؟')) return;
-        await runAction('admin_delete', { adminId: b.dataset.admDel }, 'تم حذف المشرف');
+        const adminId = b.dataset.admDel;
+        runAction('admin_delete', { adminId }, 'تم حذف المشرف ✓', {
+          triggerEl: b,
+          optimisticFn: () => { state.admins = state.admins.filter(x => x.id !== adminId); }
+        });
       }));
     } else if (tab === 'audit') {
       body.innerHTML = `
@@ -1691,48 +2126,29 @@
                   <small style="color:var(--text-muted);">${fmtTime(l.created_at)}</small>
                 </div>`).join('')}</div>`}
         </div>`;
-      body.querySelector('#clear-audit-btn')?.addEventListener('click', async () => {
+      body.querySelector('#clear-audit-btn')?.addEventListener('click', (e) => {
         if (!confirm('مسح جميع سجلات التدقيق؟')) return;
-        await runAction('audit_clear', {}, 'تم مسح سجل التدقيق');
+        runAction('audit_clear', {}, 'تم مسح سجل التدقيق ✓', { triggerEl: e.currentTarget, optimisticFn: () => { state.auditLogs = []; } });
       });
     } else if (tab === 'cleanup' && isOwner) {
       body.innerHTML = `
         <div class="panel" style="border-color:rgba(220,38,38,0.35);">
           <h2>تنظيف وحذف البيانات المجمّعة (قاعدة البيانات الحية)</h2>
-          <p style="font-size:0.84rem;color:var(--text-muted);">يمكنك حذف أي سجل فردي (مندوب / مستند / مطعم / فرع / طلب / منطقة) من صفحته، أو استخدام أدوات التنظيف السريعة التالية:</p>
+          <p style="font-size:0.84rem;color:var(--text-muted);">يمكنك حذف أي سجل فردي (مندوب / مستند / مطعم / فرع / طلب / منطقة / حساب) من صفحته، أو استخدام أدوات التنظيف التالية:</p>
           <div class="entity-grid">
-            <div class="entity-card">
-              <strong>طلبات الموقع المرفوضة</strong>
-              <small>يحذف طلبات الانضمام المرفوضة الواردة من الموقع العام.</small>
-              <button type="button" class="btn btn-sm btn-danger" data-clean="rejected_web_apps">حذف المرفوضة</button>
-            </div>
-            <div class="entity-card">
-              <strong>كل طلبات الموقع العام</strong>
-              <small>تصفير كامل لقائمة طلبات الموقع العام.</small>
-              <button type="button" class="btn btn-sm btn-danger" data-clean="all_web_apps">تصفير طلبات الموقع</button>
-            </div>
-            <div class="entity-card">
-              <strong>تذاكر الدعم المغلقة</strong>
-              <small>حذف تذاكر الدعم الفني المحلولة والمغلقة.</small>
-              <button type="button" class="btn btn-sm btn-danger" data-clean="closed_tickets">حذف المغلقة</button>
-            </div>
-            <div class="entity-card">
-              <strong>حذف جميع مناطق التشغيل</strong>
-              <small>إزالة كافة الزونات المرسومة للبدء من جديد.</small>
-              <button type="button" class="btn btn-sm btn-danger" data-clean="all_zones">حذف كل المناطق</button>
-            </div>
+            <div class="entity-card"><strong>طلبات الموقع المرفوضة</strong><small>يحذف طلبات الانضمام المرفوضة الواردة من الموقع العام.</small><button type="button" class="btn btn-sm btn-danger" data-clean="rejected_web_apps">حذف المرفوضة</button></div>
+            <div class="entity-card"><strong>كل طلبات الموقع العام</strong><small>تصفير كامل لقائمة طلبات الموقع العام.</small><button type="button" class="btn btn-sm btn-danger" data-clean="all_web_apps">تصفير طلبات الموقع</button></div>
+            <div class="entity-card"><strong>تذاكر الدعم المغلقة</strong><small>حذف تذاكر الدعم الفني المحلولة والمغلقة.</small><button type="button" class="btn btn-sm btn-danger" data-clean="closed_tickets">حذف المغلقة</button></div>
+            <div class="entity-card"><strong>حذف جميع مناطق التشغيل</strong><small>إزالة كافة الزونات المرسومة للبدء من جديد.</small><button type="button" class="btn btn-sm btn-danger" data-clean="all_zones">حذف كل المناطق</button></div>
           </div>
         </div>`;
-      body.querySelectorAll('[data-clean]').forEach(b => b.addEventListener('click', async () => {
-        if (!confirm('تأكيد الحذف النهائي من قاعدة البيانات؟ لا يمكن التراجع عن هذه العملية.')) return;
-        await runAction('bulk_cleanup', { scope: b.dataset.clean }, 'تم تنظيف البيانات بنجاح ✓');
+      body.querySelectorAll('[data-clean]').forEach(b => b.addEventListener('click', () => {
+        if (!confirm('تأكيد الحذف النهائي من قاعدة البيانات؟')) return;
+        runAction('bulk_cleanup', { scope: b.dataset.clean }, 'تم تنظيف البيانات بنجاح ✓', { triggerEl: b });
       }));
     }
   }
 
-  // ============================================================================
-  // INIT
-  // ============================================================================
   document.addEventListener('DOMContentLoaded', () => {
     const cb = window.SekkaAuth.handleGoogleOAuthCallback();
     if (cb && cb.error) toast('تعذر إتمام تسجيل الدخول من Google (' + cb.error + ')', 'error');

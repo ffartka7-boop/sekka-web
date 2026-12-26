@@ -428,6 +428,14 @@
 
   function openPartnerModal() {
     populateZoneSelect(document.getElementById('pr-zone'));
+    const allowed = publicState.controls.allow_restaurant_registration !== false;
+    const notice = document.getElementById('partner-paused-notice');
+    const submitBtn = document.getElementById('pr-submit-btn');
+    if (notice && submitBtn) {
+      notice.hidden = allowed;
+      notice.textContent = 'استقبال طلبات تسجيل المطاعم والسوبر ماركت متوقف مؤقتاً من قِبل الإدارة.';
+      submitBtn.disabled = !allowed;
+    }
     document.getElementById('partner-register-modal').showModal();
     setTimeout(async () => {
       if (partnerPickerHandle) { partnerPickerHandle.destroy(); partnerPickerHandle = null; }
@@ -447,6 +455,14 @@
 
   function openDriverModal() {
     populateZoneSelect(document.getElementById('dr-zone'));
+    const allowed = publicState.controls.allow_driver_registration !== false;
+    const notice = document.getElementById('driver-paused-notice');
+    const submitBtn = document.getElementById('dr-submit-btn');
+    if (notice && submitBtn) {
+      notice.hidden = allowed;
+      notice.textContent = 'استقبال طلبات انضمام المناديب الجدد متوقف مؤقتاً من قِبل الإدارة.';
+      submitBtn.disabled = !allowed;
+    }
     document.getElementById('driver-register-modal').showModal();
   }
 
