@@ -29,7 +29,7 @@ window.SekkaCharts = {
       const fill = isPeak ? '#F47A26' : '#673B91';
       return `<g>
         <rect x="${x}" y="${y}" width="${barW}" height="${barH}" rx="7" fill="${fill}" opacity="0.92">
-          <title>${d.day}: ${d.orders} طلب • ${d.revenue.toLocaleString('en-US')} ج.م عمولات</title>
+          <title>${d.day}: ${d.orders} طلب</title>
         </rect>
         <text x="${x + barW / 2}" y="${y - 6}" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="700" font-family="var(--font-num)">${d.orders}</text>
         <text x="${x + barW / 2}" y="${h - 10}" text-anchor="middle" fill="var(--text-muted)" font-size="11.5" font-weight="600">${d.day}</text>
@@ -82,7 +82,7 @@ window.SekkaCharts = {
   },
 
   renderCairoLiveMap(container, state, onSelectOrder) {
-    // Bounding box covering real Nasr City & Heliopolis GeoPoints from PreviewDriverLocalDataSource.kt
+    // Bounding box covering Nasr City & Heliopolis areas in Cairo
     const minLat = 30.045, maxLat = 30.107;
     const minLng = 31.326, maxLng = 31.363;
     const W = 800, H = 500;

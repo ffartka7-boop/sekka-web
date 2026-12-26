@@ -864,3 +864,97 @@
   border: 1px solid var(--border-subtle);
 }
 
+/* Master App Control Switches */
+.master-switch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1rem;
+}
+
+.master-switch-card {
+  padding: 1.1rem 1.2rem;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  box-shadow: var(--shadow-sm);
+}
+
+/* Real Interactive Leaflet Map Frame */
+.leaflet-zone-frame {
+  inline-size: 100%;
+  block-size: clamp(380px, 56dvb, 560px);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  background: var(--surface-alt);
+  z-index: 1;
+}
+
+.zone-card {
+  padding: 1rem;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  border: 1px solid var(--border-subtle);
+  display: grid;
+  gap: 0.65rem;
+}
+
+.zone-swatch {
+  inline-size: 14px;
+  block-size: 14px;
+  border-radius: 4px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+/* Document Image Inspection Gallery */
+.doc-photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 0.85rem;
+}
+
+.doc-photo-card {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg);
+  overflow: hidden;
+  display: grid;
+}
+
+.doc-photo-card img {
+  inline-size: 100%;
+  block-size: 132px;
+  object-fit: cover;
+  cursor: zoom-in;
+  background: var(--surface-alt);
+}
+
+.doc-photo-meta {
+  padding: 0.65rem 0.75rem;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.partner-thumb {
+  inline-size: 42px;
+  block-size: 42px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.lightbox-img {
+  inline-size: 100%;
+  max-block-size: 72dvb;
+  object-fit: contain;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+}
+
+

@@ -1036,3 +1036,118 @@ body.drawer-open .site-drawer {
     grid-template-columns: 1fr;
   }
 }
+
+/* App Download Showcase Cards (Public Website) */
+.download-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem;
+}
+
+.download-card {
+  padding: 1.75rem;
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-md);
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+
+.download-card-head {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+
+.download-app-icon {
+  inline-size: 3.5rem;
+  block-size: 3.5rem;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  background: var(--primary-soft);
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
+.download-app-icon.orange {
+  background: var(--orange-soft);
+  color: var(--orange-text);
+}
+
+/* Document & Photo Upload Slots (Real <input type="file"> with live thumbnail preview) */
+.upload-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 0.75rem;
+}
+
+.upload-slot {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.75rem;
+  border-radius: var(--radius-md);
+  border: 1.5px dashed var(--border);
+  background: var(--bg);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.upload-slot:hover {
+  border-color: var(--brand-purple);
+  background: var(--surface-alt);
+}
+
+.upload-slot.has-file {
+  border-style: solid;
+  border-color: var(--status-green);
+  background: var(--surface);
+}
+
+.upload-slot input[type="file"] {
+  display: none;
+}
+
+.upload-thumb {
+  inline-size: 100%;
+  block-size: 86px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--surface-alt);
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  overflow: hidden;
+}
+
+.upload-thumb img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.upload-slot-title {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.picker-map-box {
+  inline-size: 100%;
+  block-size: 210px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  z-index: 1;
+}
+
+@media (max-width: 820px) {
+  .download-grid {
+    grid-template-columns: 1fr;
+  }
+}
+

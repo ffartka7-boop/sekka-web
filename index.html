@@ -12,8 +12,8 @@
       }
     } catch (_) {}
   </script>
-  <title>سِكّة — منصة توصيل المطاعم والمناديب في مصر</title>
-  <meta name="description" content="منظومة سِكّة تربط المطاعم بأسرع مناديب التوصيل في مدينتك عبر تطبيق سِكّة للمطاعم وتطبيق سِكّة للتوصيل مع مسارات OSRM فعلية وعمولات شفافة وتحقق مزدوج بالأكواد.">
+  <title>سِكّة — منصة المطاعم والسوبر ماركت والتوصيل في مصر</title>
+  <meta name="description" content="منظومة سِكّة تربط المطاعم والسوبر ماركت بأسرع مناديب التوصيل في مدينتك عبر تطبيقين متكاملين للعمل الاحترافي السريع والآمن.">
   <link rel="icon" type="image/webp" href="assets/sekka-logo.webp">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -22,11 +22,9 @@
   <link rel="stylesheet" href="styles/main.css">
 </head>
 <body>
-  <!-- Dynamic Announcement Bar (managed by Owner from admin.html) -->
+  <!-- Dynamic Announcement Bar (controlled by Owner CMS) -->
   <div class="announcement-bar" id="site-announcement" hidden>
-    <div class="inner">
-      <span id="site-announcement-text"></span>
-    </div>
+    <div class="inner"><span id="site-announcement-text"></span></div>
   </div>
 
   <!-- Public Visitor Header -->
@@ -36,27 +34,27 @@
         <img src="assets/sekka-logo.webp" alt="شعار سِكّة">
         <span class="brand-text">
           <span class="brand-name" data-i18n="brandName">سِكّة</span>
-          <span class="brand-sub" data-i18n="brandTag">للمطاعم والتوصيل</span>
+          <span class="brand-sub" data-i18n="brandTag">للمطاعم والسوبر ماركت والتوصيل</span>
         </span>
       </a>
 
       <nav class="site-nav" aria-label="التنقل الرئيسي">
         <a href="#ecosystem" data-i18n="navEcosystem">تطبيقات سِكّة</a>
+        <a href="#downloads" data-i18n="navDownloads">تحميل التطبيقات</a>
         <a href="#journey" data-i18n="navJourney">كيف تعمل المنصة</a>
-        <a href="#calculator" data-i18n="navCalc">حاسبة العمولات</a>
         <a href="#security" data-i18n="navSecurity">الأمان</a>
         <a href="#faq" data-i18n="navFaq">الأسئلة الشائعة</a>
       </nav>
 
       <div class="header-actions">
-        <!-- Google Sign-In Slot (renders either Google button or signed-in Google account pill) -->
+        <!-- Official Google Sign-In Only (no email/password forms) -->
         <div id="header-auth-slot"></div>
 
         <button type="button" class="icon-btn" id="pub-theme-btn" aria-label="تبديل المظهر">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
         </button>
 
-        <!-- Three-Line Menu Button (الثلاث شرط) — Always visible on desktop & mobile -->
+        <!-- Three-Line Drawer Button (الثلاث شرط) -->
         <button type="button" class="icon-btn menu-drawer-btn" id="open-drawer-btn" aria-label="فتح القائمة" aria-controls="site-drawer" aria-expanded="false">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
         </button>
@@ -64,7 +62,7 @@
     </div>
   </header>
 
-  <!-- Slide-over 3-Line Navigation Drawer (includes "لوحة التحكم") -->
+  <!-- Slide-over 3-Line Navigation Drawer -->
   <div class="site-drawer-backdrop" id="drawer-backdrop"></div>
   <aside class="site-drawer" id="site-drawer" aria-label="القائمة الرئيسية" aria-hidden="true">
     <div class="drawer-head">
@@ -79,39 +77,32 @@
     </div>
 
     <div class="drawer-body">
-      <!-- Google Account Card inside Drawer -->
+      <!-- Official Google Account Card / One-Click Google Sign-In -->
       <div class="drawer-account-card" id="drawer-auth-slot"></div>
+
+      <!-- Strictly empty for visitors & regular users! Dynamically injected ONLY for verified Owner or Owner-added Admins -->
+      <div id="drawer-admin-slot"></div>
 
       <div class="drawer-section">
         <span class="drawer-section-title">تصفح الموقع</span>
         <a class="drawer-link" href="#top" data-drawer-close>الرئيسية</a>
-        <a class="drawer-link" href="#ecosystem" data-drawer-close>تطبيق المطاعم وتطبيق التوصيل</a>
+        <a class="drawer-link" href="#ecosystem" data-drawer-close>تطبيقات منظومة سِكّة</a>
+        <a class="drawer-link" href="#downloads" data-drawer-close>تحميل التطبيقات</a>
         <a class="drawer-link" href="#journey" data-drawer-close>كيف تعمل المنصة</a>
-        <a class="drawer-link" href="#calculator" data-drawer-close>حاسبة العمولات والأرباح</a>
         <a class="drawer-link" href="#security" data-drawer-close>معايير الأمان والخصوصية</a>
         <a class="drawer-link" href="#faq" data-drawer-close>الأسئلة الشائعة</a>
       </div>
 
       <div class="drawer-section">
-        <span class="drawer-section-title">انضم إلى سِكّة</span>
-        <button type="button" class="drawer-link" id="drawer-reg-rest">
+        <span class="drawer-section-title">انضم كشريك أو مندوب</span>
+        <button type="button" class="drawer-link" id="drawer-reg-partner">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 21h18M4 18V7l8-4 8 4v11M9 21v-6h6v6"/></svg>
-          <span>سجّل مطعمك معنا</span>
+          <span>سجّل مطعمك أو السوبر ماركت</span>
         </button>
         <button type="button" class="drawer-link" id="drawer-reg-driver">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M9 17h6l2-7h-4l-2-4H7"/></svg>
           <span>انضم كمندوب توصيل</span>
         </button>
-      </div>
-
-      <!-- Dedicated Control Panel Entry inside the 3-Line Menu -->
-      <div class="drawer-section">
-        <span class="drawer-section-title">الإدارة</span>
-        <a class="drawer-link drawer-admin-link" href="admin.html" id="drawer-admin-link">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-          <span>لوحة التحكم</span>
-          <span class="badge badge-purple" style="margin-inline-start:auto;font-size:0.68rem;">للمالك فقط</span>
-        </a>
       </div>
 
       <div class="drawer-section">
@@ -124,58 +115,58 @@
     </div>
   </aside>
 
-  <!-- Maintenance Mode Screen (activated only when Owner toggles Maintenance Mode in admin.html) -->
+  <!-- Maintenance Mode Screen (controlled by Owner CMS) -->
   <section id="maintenance-screen" class="maintenance-overlay" hidden>
     <div class="maintenance-card">
       <img src="assets/sekka-logo.webp" alt="سِكّة" style="inline-size:4.5rem;block-size:4.5rem;border-radius:16px;">
       <span class="badge badge-orange">تحديثات جارية</span>
       <h1>الموقع في وضع الصيانة المؤقتة</h1>
-      <p style="color:var(--text-muted);">نقوم حالياً بتحديث خدمات منظومة سِكّة لنقدم لك تجربة أسرع وأفضل. سنعود للعمل خلال دقائق.</p>
-      <a href="admin.html" class="btn btn-primary btn-sm">دخول المالك إلى لوحة التحكم</a>
+      <p style="color:var(--text-muted);">نعمل حالياً على تحسين خدمات منظومة سِكّة وسنعود للعمل خلال دقائق.</p>
     </div>
   </section>
 
-  <!-- Public Main Content -->
+  <!-- Public Main Content (Zero prices, zero commission calculator, zero internal details) -->
   <main id="top">
     <!-- Hero -->
     <section class="hero">
       <div class="container hero-grid">
         <div class="hero-copy">
           <h1>
-            <span id="cms-hero-a">منظومة سِكّة: بنوصل المطاعم</span>
+            <span id="cms-hero-a">منظومة سِكّة: بنوصل المطاعم والسوبر ماركت</span>
             <span class="accent-orange" id="cms-hero-b">بأسرع مناديب في مدينتك</span>
           </h1>
           <p class="hero-lead" id="cms-hero-lead">
-            منصة مصرية متكاملة تربط تطبيق سِكّة للمطاعم بتطبيق سِكّة للتوصيل: نشر لحظي للطلبات، رادار ذكي للمناديب، مسارات OSRM فعلية، مطابقة إيصالات OCR، وتسويات أسبوعية شفافة بالكامل.
+            منصة مصرية متكاملة تجمع تطبيق سِكّة للمطاعم والسوبر ماركت مع تطبيق سِكّة للتوصيل: إدارة سهلة للفروع والطلبات، تتبع مباشر على الخريطة، وتسليم موثّق وآمن حتى باب العميل.
           </p>
           <div class="hero-ctas">
-            <button type="button" class="btn btn-primary" id="hero-rest-cta">سجّل مطعمك في سِكّة</button>
+            <button type="button" class="btn btn-primary" id="hero-partner-cta">سجّل مطعمك أو السوبر ماركت</button>
             <button type="button" class="btn btn-orange" id="hero-driver-cta">انضم كمندوب توصيل</button>
+            <a href="#downloads" class="btn btn-outline">تحميل التطبيقات</a>
           </div>
           <div class="hero-metrics">
             <div class="hero-metric">
-              <strong class="num" id="pub-stat-restaurants">4</strong>
-              <span data-i18n="metricRestaurants">مطاعم وفروع نشطة</span>
+              <strong class="num" id="pub-stat-partners">5</strong>
+              <span data-i18n="metricPartners">فروع ومطاعم ومتاجر نشطة</span>
             </div>
             <div class="hero-metric">
-              <strong class="num" id="pub-stat-drivers">4</strong>
-              <span data-i18n="metricDrivers">مناديب معتمدون</span>
+              <strong class="num" id="pub-stat-drivers">3</strong>
+              <span data-i18n="metricDrivers">مناديب موثّقون</span>
             </div>
             <div class="hero-metric">
-              <strong class="num">2×</strong>
-              <span data-i18n="metricVerify">تحقق مزدوج بالأكواد</span>
+              <strong class="num" id="pub-stat-zones">2</strong>
+              <span data-i18n="metricZones">مناطق تشغيل نشطة</span>
             </div>
           </div>
         </div>
 
         <div class="hero-visual">
           <div class="hero-image-frame">
-            <img src="assets/hero-ecosystem.webp" alt="مشهد توضيحي لمنظومة سِكّة التي تربط المطعم بمندوب السكوتر والعميل">
+            <img src="assets/hero-ecosystem.webp" alt="مشهد توضيحي لمنظومة سِكّة التي تربط المطاعم والسوبر ماركت بمندوب التوصيل والعميل">
           </div>
           <div class="hero-caption-strip">
-            <span><b>سِكّة للمطاعم</b> • نشر وفوترة فورية</span>
+            <span><b>المطاعم والسوبر ماركت</b> • إدارة الفروع والطلبات</span>
             <span><b>سِكّة توصيل</b> • رادار ومسارات حية</span>
-            <span><b>تسليم آمن</b> • كود تحقق رباعي</span>
+            <span><b>تسليم آمن</b> • تحقق مزدوج بالأكواد</span>
           </div>
         </div>
       </div>
@@ -185,40 +176,40 @@
     <section class="section section-alt" id="ecosystem">
       <div class="container">
         <div class="section-head center">
-          <span class="section-eyebrow">تطبيقان متكاملان لخدمة المطعم والمندوب</span>
-          <h2>طبيعة عمل سِكّة للمطاعم وسِكّة للتوصيل</h2>
-          <p>صُمم كل تطبيق ليعمل بأعلى سرعة واستقرار في الشارع المصري، مع فصل كامل للبيانات وحماية لخصوصية العملاء والمدفوعات.</p>
+          <span class="section-eyebrow">تطبيقان متكاملان في منظومة واحدة</span>
+          <h2>طبيعة عمل سِكّة للمطاعم والسوبر ماركت والتوصيل</h2>
+          <p>صُممت تطبيقات سِكّة لتسهيل يوم المطعم والسوبر ماركت والمندوب بسرعة وثبات وأمان في كل خطوة.</p>
         </div>
 
         <div class="ecosystem-tabs">
           <div class="tablist-bar" role="tablist" aria-label="تطبيقات منظومة سِكّة" style="margin-inline:auto;">
-            <button type="button" role="tab" id="tab-restaurants" aria-selected="true" data-eco-tab="restaurants">
+            <button type="button" role="tab" id="tab-partners" aria-selected="true" data-eco-tab="partners">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 21h18M4 18V7l8-4 8 4v11M9 21v-6h6v6"/></svg>
-              <span>سِكّة للمطاعم</span>
+              <span>سِكّة للمطاعم والسوبر ماركت</span>
             </button>
             <button type="button" role="tab" id="tab-delivery" aria-selected="false" data-eco-tab="delivery">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M9 17h6l2-7h-4l-2-4H7"/></svg>
-              <span>سِكّة للتوصيل</span>
+              <span>سِكّة توصيل للمناديب</span>
             </button>
           </div>
 
-          <div role="tabpanel" id="panel-restaurants" aria-labelledby="tab-restaurants">
+          <div role="tabpanel" id="panel-partners" aria-labelledby="tab-partners">
             <div class="app-showcase-panel">
               <div class="app-media">
-                <img src="assets/restaurant-dispatch.webp" alt="تجهيز وتسليم طلب مطعم عبر تطبيق سِكّة للمطاعم">
+                <img src="assets/restaurant-dispatch.webp" alt="تجهيز وتسليم طلب من المطعم أو السوبر ماركت عبر سِكّة">
               </div>
               <div class="app-details">
-                <span class="badge badge-purple" style="inline-size:fit-content;">SEKKA RESTAURANTS</span>
-                <h3>توصيل أسرع لطلبات مطعمك بدون تكلفة أسطول ثابت</h3>
+                <span class="badge badge-purple" style="inline-size:fit-content;">للمطاعم والسوبر ماركت</span>
+                <h3>توصيل فوري لطلبات مطعمك أو متجرك بدون عناء</h3>
                 <ul class="feature-checklist">
-                  <li><span class="dot-check">✓</span><span><strong>تسجيل وتوثيق سريع:</strong> ارفع السجل التجاري، البطاقة الضريبية، رخصة المطعم، وصورة الواجهة وتابع حالة التفعيل خطوة بخطوة.</span></li>
-                  <li><span class="dot-check">✓</span><span><strong>إدارة كل الفروع:</strong> حدّد إحداثيات كل فرع بدقة وساعات العمل ورقم الكاشير، مع إمكانية تشغيل أو إيقاف الاستقبال في أي وقت.</span></li>
-                  <li><span class="dot-check">✓</span><span><strong>مطابقة تلقائية للإيصالات (OCR):</strong> صوّر الإيصال عند نشر الطلب لتطابق المنظومة المبلغ تلقائياً وتحمي حسابات مطعمك.</span></li>
-                  <li><span class="dot-check">✓</span><span><strong>كود استلام وتسويات أسبوعية:</strong> سلّم الطلب للمندوب بكود استلام موثّق وتابع دفتر الأستاذ المالي لكل أسبوع بشفافية تامة.</span></li>
+                  <li><span class="dot-check">✓</span><span><strong>تسجيل وتوثيق سريع:</strong> ارفع السجل التجاري والبطاقة الضريبية والرخصة وصورة الواجهة بسهولة من الموقع لتفعيل حسابك.</span></li>
+                  <li><span class="dot-check">✓</span><span><strong>ربط كل الفروع في مكان واحد:</strong> أدر فروع المطعم أو السوبر ماركت وحدد موقع كل فرع على الخريطة وساعات العمل بدقة.</span></li>
+                  <li><span class="dot-check">✓</span><span><strong>إرسال الطلبات في ثوانٍ:</strong> انشر الطلب ليصل فورياً لأقرب مندوب متاح في منطقتك مع متابعة حية حتى الاستلام.</span></li>
+                  <li><span class="dot-check">✓</span><span><strong>تسليم موثّق بالكود:</strong> تأكيد استلام المندوب للطلب من الفرع وتأكيد تسليمه للعميل بدقة وأمان.</span></li>
                 </ul>
                 <div style="display:flex;flex-wrap:wrap;gap:0.65rem;padding-block-start:0.25rem;">
-                  <button type="button" class="btn btn-primary btn-sm" id="eco-rest-register-btn">قدّم طلب تسجيل مطعمك</button>
-                  <a href="#calculator" class="btn btn-outline btn-sm">احسب عمولة المطعم</a>
+                  <button type="button" class="btn btn-primary btn-sm" id="eco-partner-register-btn">سجّل مطعمك أو السوبر ماركت الآن</button>
+                  <a href="#downloads" class="btn btn-outline btn-sm">تحميل تطبيق الشركاء</a>
                 </div>
               </div>
             </div>
@@ -230,17 +221,17 @@
                 <img src="assets/delivery-handover.webp" alt="مندوب سِكّة توصيل يسلم الطلب للعميل بكود تحقق رباعي">
               </div>
               <div class="app-details">
-                <span class="badge badge-orange" style="inline-size:fit-content;">SEKKA DELIVERY</span>
-                <h3>رادار ذكي ومكسب واضح قبل ما تقبل أي أوردر</h3>
+                <span class="badge badge-orange" style="inline-size:fit-content;">لمندوبي التوصيل</span>
+                <h3>رادار ذكي وطلبات متواصلة من المطاعم والسوبر ماركت</h3>
                 <ul class="feature-checklist orange-checks">
-                  <li><span class="dot-check">✓</span><span><strong>رادار خفيف بدون زحمة:</strong> شوف الطلبات القريبة والمسافة ورسوم التوصيل وصافي ربحك الحقيقي قبل ما تضغط قبول.</span></li>
-                  <li><span class="dot-check">✓</span><span><strong>قبول مضمون بدون تضارب:</strong> بمجرد قبولك الطلب يُحجز باسمك فوراً على الخادم دون تداخل مع أي مندوب آخر.</span></li>
-                  <li><span class="dot-check">✓</span><span><strong>خرائط ومسارات شوارع حقيقية:</strong> خرائط سريعة ومجانية عبر MapLibre وOSRM مع توجيه واضح من المطعم لباب العميل.</span></li>
-                  <li><span class="dot-check">✓</span><span><strong>حماية حقوقك بكود التسليم:</strong> إدخال كود العميل ذو الـ 4 أرقام يثبت التسليم السليم ويضيف صافي ربحك لمحفظتك فوراً.</span></li>
+                  <li><span class="dot-check">✓</span><span><strong>رادار خفيف وسريع:</strong> استعرض الطلبات القريبة منك في منطقتك مع المسافة والزمن المتوقع بوضوح قبل القبول.</span></li>
+                  <li><span class="dot-check">✓</span><span><strong>حجز فوري بدون تضارب:</strong> بمجرد قبولك الطلب يُحجز باسمك مباشرةً دون أي تداخل مع مندوبين آخرين.</span></li>
+                  <li><span class="dot-check">✓</span><span><strong>توجيه دقيق عبر الخرائط:</strong> مسار واضح من فرع المطعم أو السوبر ماركت حتى باب العميل.</span></li>
+                  <li><span class="dot-check">✓</span><span><strong>حفظ حقوقك بكود التسليم:</strong> كود تحقق رباعي من العميل يثبت التسليم السليم لكل طلب.</span></li>
                 </ul>
                 <div style="display:flex;flex-wrap:wrap;gap:0.65rem;padding-block-start:0.25rem;">
-                  <button type="button" class="btn btn-orange btn-sm" id="eco-driver-register-btn">انضم كمندوب في سِكّة</button>
-                  <a href="#calculator" class="btn btn-outline btn-sm">احسب صافي ربحك</a>
+                  <button type="button" class="btn btn-orange btn-sm" id="eco-driver-register-btn">قدّم أوراقك وانضم كمندوب</button>
+                  <a href="#downloads" class="btn btn-outline btn-sm">تحميل تطبيق المندوبين</a>
                 </div>
               </div>
             </div>
@@ -249,86 +240,28 @@
       </div>
     </section>
 
-    <!-- 6-Step Order Journey -->
-    <section class="section" id="journey">
+    <!-- App Downloads Section (managed live from Admin Dashboard -> App Releases!) -->
+    <section class="section" id="downloads">
       <div class="container">
         <div class="section-head center">
-          <span class="section-eyebrow">رحلة الطلب خطوة بخطوة</span>
-          <h2>من المطبخ حتى باب العميل بسلاسة وأمان</h2>
-          <p>اضغط على أي خطوة لترى كيف تتكامل تجربة المطعم والمندوب والعميل داخل منظومة سِكّة.</p>
+          <span class="section-eyebrow">ابدأ العمل من هاتفك</span>
+          <h2>تحميل تطبيقات سِكّة الرسمية</h2>
+          <p>حمّل أحدث إصدار رسمي مرفوع من إدارة سِكّة لتطبيق الشركاء (المطاعم والسوبر ماركت) أو تطبيق مناديب التوصيل.</p>
         </div>
-        <div class="journey-rail" id="journey-rail"></div>
-        <div class="journey-stage-card" id="journey-stage-card"></div>
+        <div class="download-grid" id="public-downloads-grid"></div>
       </div>
     </section>
 
-    <!-- Commission Calculator -->
-    <section class="section section-alt" id="calculator">
+    <!-- 6-Step Order Journey -->
+    <section class="section section-alt" id="journey">
       <div class="container">
-        <div class="section-head">
-          <span class="section-eyebrow">شفافية مالية كاملة</span>
-          <h2>حاسبة العمولات وصافي الأرباح</h2>
-          <p>في سِكّة، <strong>نسبة العمولة تُحتسب من قيمة الطعام فقط</strong> وليس من رسوم التوصيل، لتعرف أرباحك بدقة قبل كل مشوار.</p>
+        <div class="section-head center">
+          <span class="section-eyebrow">رحلة الطلب خطوة بخطوة</span>
+          <h2>من التجهيز حتى باب العميل بأمان وسرعة</h2>
+          <p>اضغط على أي خطوة للتعرّف على آلية العمل المتكاملة بين الشريك والمندوب والعميل.</p>
         </div>
-
-        <div class="calc-grid">
-          <div class="calc-panel">
-            <div class="range-row">
-              <div class="range-head">
-                <label for="calc-food">قيمة فاتورة الطعام</label>
-                <span class="range-val" id="calc-food-val">400 ج.م</span>
-              </div>
-              <input type="range" id="calc-food" min="50" max="2000" step="10" value="400">
-            </div>
-
-            <div class="range-row">
-              <div class="range-head">
-                <label for="calc-fee">رسوم التوصيل للعميل</label>
-                <span class="range-val" id="calc-fee-val">60 ج.م</span>
-              </div>
-              <input type="range" id="calc-fee" min="20" max="200" step="2" value="60">
-            </div>
-
-            <div class="range-row">
-              <div class="range-head">
-                <label for="calc-rest-pct">نسبة عمولة المنصة من المطعم</label>
-                <span class="range-val" dir="ltr" id="calc-rest-pct-val">8%</span>
-              </div>
-              <input type="range" id="calc-rest-pct" min="0" max="25" step="0.5" value="8">
-            </div>
-
-            <div class="range-row">
-              <div class="range-head">
-                <label for="calc-drv-pct">نسبة عمولة المنصة من المندوب</label>
-                <span class="range-val" dir="ltr" id="calc-drv-pct-val">2%</span>
-              </div>
-              <input type="range" id="calc-drv-pct" min="0" max="15" step="0.5" value="2">
-            </div>
-          </div>
-
-          <div class="calc-results">
-            <h3>ملخص العملية المالية للطلب</h3>
-            <div class="calc-kpi-row">
-              <div class="calc-kpi orange-highlight">
-                <span>صافي ربح المندوب</span>
-                <strong id="calc-out-driver-net">52.00 ج.م</strong>
-              </div>
-              <div class="calc-kpi">
-                <span>صافي المطعم</span>
-                <strong id="calc-out-rest-net-kpi">368.00 ج.م</strong>
-              </div>
-            </div>
-            <div class="calc-breakdown">
-              <div class="calc-line"><span>عمولة المطعم (على قيمة الطعام)</span><strong class="num" id="calc-out-rest-comm">32.00 ج.م</strong></div>
-              <div class="calc-line"><span>عمولة المندوب (على قيمة الطعام)</span><strong class="num" id="calc-out-drv-comm">8.00 ج.م</strong></div>
-              <div class="calc-line"><span>إجمالي رسوم المنصة</span><strong class="num" id="calc-out-platform">40.00 ج.م</strong></div>
-              <div class="calc-line"><span>إجمالي تحصيل العميل (عند الاستلام)</span><strong class="num" id="calc-out-total">460.00 ج.م</strong></div>
-            </div>
-            <p class="calc-formula-note">
-              صافي المندوب = رسوم التوصيل − عمولة المندوب من قيمة الطعام.
-            </p>
-          </div>
-        </div>
+        <div class="journey-rail" id="journey-rail"></div>
+        <div class="journey-stage-card" id="journey-stage-card"></div>
       </div>
     </section>
 
@@ -337,36 +270,36 @@
       <div class="container">
         <div class="section-head center">
           <span class="section-eyebrow">أمان وموثوقية</span>
-          <h2>حماية كاملة للعملاء والمطاعم والمناديب</h2>
+          <h2>حماية كاملة للعملاء والشركاء والمناديب</h2>
         </div>
         <div class="trust-grid">
           <article class="trust-item">
             <div class="trust-icon">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
             </div>
-            <h3>حماية رقم هاتف العميل</h3>
-            <p>يبقى رقم العميل محمياً ومخفياً في الرادار، ولا يظهر إلا للمندوب الذي قبل الطلب فعلياً لإتمام التواصل الآمن.</p>
+            <h3>خصوصية بيانات العملاء</h3>
+            <p>تبقى بيانات تواصل العميل محمية ولا تظهر إلا للمندوب المكلّف بتوصيل الطلب فقط.</p>
           </article>
           <article class="trust-item">
             <div class="trust-icon orange">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
             </div>
             <h3>تحقق مزدوج بالأكواد</h3>
-            <p>كود استلام من المطعم وكود تسليم رباعي مشفّر من العميل عند الباب يضمن تسليم كل طلب لصاحبه بدون أخطاء.</p>
+            <p>كود استلام من الفرع وكود تسليم رباعي من العميل عند الباب لضمان وصول كل طلب لصاحبه.</p>
           </article>
           <article class="trust-item">
             <div class="trust-icon">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4"/></svg>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
             </div>
-            <h3>قبول ذكي بلا تضارب</h3>
-            <p>تقنية حجز ذري للطلبات تمنع استلام مندوبين لنفس الطلب في وقت واحد وتضمن انسيابية العمل في أوقات الذروة.</p>
+            <h3>تشغيل منظم حسب المناطق</h3>
+            <p>تغطية جغرافية دقيقة ومناطق عمل مستقلة لضمان سرعة الاستجابة وتقليل زمن التوصيل.</p>
           </article>
           <article class="trust-item">
             <div class="trust-icon orange">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15h6M9 11h3"/></svg>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15l2 2 4-4"/></svg>
             </div>
-            <h3>مطابقة إيصالات ذكية</h3>
-            <p>قراءة تلقائية لمبلغ الإيصال عبر OCR ومقارنته بقيمة الطلب لحفظ حقوق المطعم والمندوب في التسويات الأسبوعية.</p>
+            <h3>توثيق ومراجعة كل شريك ومندوب</h3>
+            <p>فحص كامل لمستندات المطاعم والسوبر ماركت ورخص وهويات المناديب قبل التفعيل.</p>
           </article>
         </div>
       </div>
@@ -377,12 +310,12 @@
       <div class="container">
         <div class="cta-banner">
           <div>
-            <h2>ابدأ رحلتك مع سِكّة اليوم</h2>
-            <p>سواء كنت صاحب مطعم تبحث عن توصيل سريع وموثوق، أو مندوب توصيل تريد دخلاً واضحاً وحراً — سِكّة معاك في كل مشوار.</p>
+            <h2>انضم لشبكة سِكّة اليوم</h2>
+            <p>سجّل مطعمك أو السوبر ماركت بأوراقك الرسمية، أو قدّم أوراقك للانضمام لفريق مناديب سِكّة في مدينتك.</p>
           </div>
           <div class="cta-actions">
-            <button type="button" class="btn btn-orange" id="banner-rest-btn">سجّل مطعمك</button>
-            <button type="button" class="btn btn-outline" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.34);" id="banner-driver-btn">انضم كمندوب</button>
+            <button type="button" class="btn btn-orange" id="banner-partner-btn">سجّل مطعم أو سوبر ماركت</button>
+            <button type="button" class="btn btn-outline" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.34);" id="banner-driver-btn">انضم كمندوب توصيل</button>
           </div>
         </div>
       </div>
@@ -412,15 +345,15 @@
             </span>
           </div>
           <p style="font-size:0.88rem;opacity:0.85;max-inline-size:38ch;line-height:1.65;">
-            منظومة توصيل مصرية متكاملة تربط المطاعم بالمناديب المعتمدين بأعلى معايير الأمان والشفافية.
+            منظومة توصيل مصرية متكاملة تربط المطاعم والسوبر ماركت بالمناديب المعتمدين بأعلى معايير الأمان والسرعة.
           </p>
         </div>
         <div>
           <h4>روابط سريعة</h4>
           <ul class="footer-links">
             <li><a href="#ecosystem">تطبيقات سِكّة</a></li>
+            <li><a href="#downloads">تحميل التطبيقات</a></li>
             <li><a href="#journey">كيف تعمل المنصة</a></li>
-            <li><a href="#calculator">حاسبة العمولات</a></li>
             <li><a href="#security">الأمان والخصوصية</a></li>
           </ul>
         </div>
@@ -429,60 +362,196 @@
           <ul class="footer-links">
             <li>الهاتف: <span class="num" dir="ltr" id="cms-support-phone">010-2000-7352</span></li>
             <li>البريد: <span dir="ltr" id="cms-support-email">support@sekka-eg.com</span></li>
-            <li><a href="#faq">مركز المساعدة والأسئلة</a></li>
+            <li><a href="#faq">الأسئلة الشائعة</a></li>
           </ul>
         </div>
         <div>
-          <h4>نطاق التغطية</h4>
+          <h4>مناطق التغطية</h4>
           <ul class="footer-links" id="cms-coverage-list"></ul>
         </div>
       </div>
       <div class="footer-bottom">
-        <span>© 2026 منظومة سِكّة (سِكّة للمطاعم + سِكّة للتوصيل). جميع الحقوق محفوظة.</span>
-        <span>مصمّم بالهوية الرسمية لسِكّة</span>
+        <span>© 2026 منظومة سِكّة. جميع الحقوق محفوظة.</span>
+        <span>المطاعم • السوبر ماركت • التوصيل</span>
       </div>
     </div>
   </footer>
 
-  <!-- Partner Registration Native Dialog -->
-  <dialog id="register-modal" aria-labelledby="register-modal-title" closedby="any">
+  <!-- REAL Partner Registration Dialog (Restaurants & Supermarkets + Real Photo Uploads + Map Picker) -->
+  <dialog id="partner-register-modal" class="dialog-wide" aria-labelledby="partner-reg-title" closedby="any">
     <div class="dialog-head">
-      <h1 id="register-modal-title">طلب انضمام لمنظومة سِكّة</h1>
+      <h1 id="partner-reg-title">تسجيل مطعم أو سوبر ماركت في سِكّة</h1>
       <form method="dialog"><button class="icon-btn" value="close" aria-label="إغلاق">✕</button></form>
     </div>
-    <form id="register-form">
+    <form id="partner-register-form">
       <div class="dialog-body">
-        <div class="segmented" style="inline-size:fit-content;">
-          <button type="button" data-reg-type="restaurant" aria-pressed="true">تسجيل مطعم</button>
-          <button type="button" data-reg-type="driver" aria-pressed="false">انضمام كمندوب</button>
-        </div>
-        <div id="reg-paused-notice" class="sandbox-notice" hidden></div>
+        <div id="partner-paused-notice" class="sandbox-notice" hidden></div>
+
         <div class="form-grid-2">
           <div class="field">
-            <label for="reg-name" id="reg-name-label">اسم المطعم</label>
-            <input class="input" id="reg-name" required placeholder="مثال: مطعم زاد الخير">
+            <label for="pr-type">نوع النشاط</label>
+            <select class="select" id="pr-type" required>
+              <option value="restaurant">مطعم / كافيه</option>
+              <option value="supermarket">سوبر ماركت / بقالة</option>
+            </select>
           </div>
           <div class="field">
-            <label for="reg-owner" id="reg-owner-label">اسم المسؤول / المالك</label>
-            <input class="input" id="reg-owner" required placeholder="مثال: طارق عبد الرحمن">
+            <label for="pr-name">اسم المطعم أو السوبر ماركت</label>
+            <input class="input" id="pr-name" required placeholder="مثال: مطعم زاد الخير أو ماركت الصفا">
           </div>
           <div class="field">
-            <label for="reg-phone">رقم الهاتف</label>
-            <input class="input" id="reg-phone" required placeholder="010-xxxx-xxxx">
+            <label for="pr-cat">التصنيف</label>
+            <input class="input" id="pr-cat" required placeholder="مثال: مشويات / بيتزا / بقالة وألبان">
           </div>
           <div class="field">
-            <label for="reg-extra" id="reg-extra-label">تصنيف المطعم</label>
-            <input class="input" id="reg-extra" required placeholder="مشويات / بيتزا / شاورما">
+            <label for="pr-owner">اسم المسؤول / المدير</label>
+            <input class="input" id="pr-owner" required placeholder="الاسم الثلاثي">
+          </div>
+          <div class="field">
+            <label for="pr-phone">رقم الهاتف للتواصل</label>
+            <input class="input" id="pr-phone" dir="ltr" required placeholder="010-xxxx-xxxx">
+          </div>
+          <div class="field">
+            <label for="pr-zone">منطقة التشغيل</label>
+            <select class="select" id="pr-zone" required></select>
           </div>
         </div>
+
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="pr-branch-name">اسم الفرع الرئيسي</label>
+            <input class="input" id="pr-branch-name" required placeholder="مثال: فرع مدينة نصر الرئيسي">
+          </div>
+          <div class="field">
+            <label for="pr-address">العنوان التفصيلي</label>
+            <input class="input" id="pr-address" required placeholder="الشارع، رقم المبنى، علامة مميزة">
+          </div>
+        </div>
+
         <div class="field">
-          <label for="reg-address">العنوان / نطاق العمل</label>
-          <input class="input" id="reg-address" required placeholder="مدينة نصر — شارع مصطفى النحاس">
+          <span class="field-label">حدّد موقع الفرع بدقة على الخريطة (اضغط على الموقع)</span>
+          <div id="partner-picker-map" class="picker-map-box"></div>
+          <span class="field-hint num" dir="ltr" id="pr-coords-label">30.06480, 31.33500</span>
+        </div>
+
+        <div class="field">
+          <span class="field-label">إرفاق صور المستندات الرسمية والواجهة (مطلوب للمراجعة)</span>
+          <div class="upload-grid" id="partner-upload-grid">
+            <label class="upload-slot" data-slot="commercial_register">
+              <input type="file" accept="image/*,.pdf" data-doc-key="commercial_register" required>
+              <div class="upload-thumb" data-thumb="commercial_register">اضغط لرفع صورة</div>
+              <span class="upload-slot-title">السجل التجاري *</span>
+            </label>
+            <label class="upload-slot" data-slot="tax_card">
+              <input type="file" accept="image/*,.pdf" data-doc-key="tax_card" required>
+              <div class="upload-thumb" data-thumb="tax_card">اضغط لرفع صورة</div>
+              <span class="upload-slot-title">البطاقة الضريبية *</span>
+            </label>
+            <label class="upload-slot" data-slot="activity_license">
+              <input type="file" accept="image/*,.pdf" data-doc-key="activity_license" required>
+              <div class="upload-thumb" data-thumb="activity_license">اضغط لرفع صورة</div>
+              <span class="upload-slot-title">رخصة النشاط *</span>
+            </label>
+            <label class="upload-slot" data-slot="storefront_photo">
+              <input type="file" accept="image/*" data-doc-key="storefront_photo" required>
+              <div class="upload-thumb" data-thumb="storefront_photo">اضغط لرفع صورة</div>
+              <span class="upload-slot-title">صورة الواجهة / الشعار *</span>
+            </label>
+          </div>
         </div>
       </div>
       <div class="dialog-foot">
-        <button type="button" class="btn btn-outline" id="reg-cancel-btn">إغلاق</button>
-        <button type="submit" class="btn btn-primary" id="reg-submit-btn">إرسال الطلب</button>
+        <button type="button" class="btn btn-outline" id="pr-cancel-btn">إغلاق</button>
+        <button type="submit" class="btn btn-primary" id="pr-submit-btn">إرسال الطلب والمستندات للمراجعة</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- REAL Courier Registration Dialog (All 7 Required Photos: Personal + ID F/B + Driving F/B + Vehicle F/B) -->
+  <dialog id="driver-register-modal" class="dialog-wide" aria-labelledby="driver-reg-title" closedby="any">
+    <div class="dialog-head">
+      <h1 id="driver-reg-title">تسجيل مندوب توصيل جديد في سِكّة</h1>
+      <form method="dialog"><button class="icon-btn" value="close" aria-label="إغلاق">✕</button></form>
+    </div>
+    <form id="driver-register-form">
+      <div class="dialog-body">
+        <div id="driver-paused-notice" class="sandbox-notice" hidden></div>
+
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="dr-name">الاسم الكامل</label>
+            <input class="input" id="dr-name" required placeholder="الاسم كما في البطاقة الشخصية">
+          </div>
+          <div class="field">
+            <label for="dr-phone">رقم الهاتف</label>
+            <input class="input" id="dr-phone" dir="ltr" required placeholder="010-xxxx-xxxx">
+          </div>
+          <div class="field">
+            <label for="dr-vtype">نوع المركبة</label>
+            <select class="select" id="dr-vtype" required>
+              <option value="سكوتر">سكوتر</option>
+              <option value="دراجة نارية">دراجة نارية</option>
+              <option value="سيارة صغيرة">سيارة توصيل</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="dr-vmodel">موديل المركبة</label>
+            <input class="input" id="dr-vmodel" required placeholder="مثال: SYM Jet X 2025">
+          </div>
+          <div class="field">
+            <label for="dr-plate">رقم لوحة المركبة</label>
+            <input class="input" id="dr-plate" required placeholder="مثال: ق ص ع 4821">
+          </div>
+          <div class="field">
+            <label for="dr-zone">منطقة العمل المفضلة</label>
+            <select class="select" id="dr-zone" required></select>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">إرفاق الصور والأوراق المطلوبة (صورة شخصية + كل وثيقة وجهاً وظهراً)</span>
+          <div class="upload-grid" id="driver-upload-grid">
+            <label class="upload-slot" data-slot="personal_photo">
+              <input type="file" accept="image/*" data-doc-key="personal_photo" required>
+              <div class="upload-thumb" data-thumb="personal_photo">صورة شخصية واضحة</div>
+              <span class="upload-slot-title">الصورة الشخصية *</span>
+            </label>
+            <label class="upload-slot" data-slot="national_id_front">
+              <input type="file" accept="image/*" data-doc-key="national_id_front" required>
+              <div class="upload-thumb" data-thumb="national_id_front">ارفع الوجه</div>
+              <span class="upload-slot-title">البطاقة الشخصية (وجه) *</span>
+            </label>
+            <label class="upload-slot" data-slot="national_id_back">
+              <input type="file" accept="image/*" data-doc-key="national_id_back" required>
+              <div class="upload-thumb" data-thumb="national_id_back">ارفع الظهر</div>
+              <span class="upload-slot-title">البطاقة الشخصية (ظهر) *</span>
+            </label>
+            <label class="upload-slot" data-slot="driving_license_front">
+              <input type="file" accept="image/*" data-doc-key="driving_license_front" required>
+              <div class="upload-thumb" data-thumb="driving_license_front">ارفع الوجه</div>
+              <span class="upload-slot-title">رخصة القيادة (وجه) *</span>
+            </label>
+            <label class="upload-slot" data-slot="driving_license_back">
+              <input type="file" accept="image/*" data-doc-key="driving_license_back" required>
+              <div class="upload-thumb" data-thumb="driving_license_back">ارفع الظهر</div>
+              <span class="upload-slot-title">رخصة القيادة (ظهر) *</span>
+            </label>
+            <label class="upload-slot" data-slot="vehicle_license_front">
+              <input type="file" accept="image/*" data-doc-key="vehicle_license_front" required>
+              <div class="upload-thumb" data-thumb="vehicle_license_front">ارفع الوجه</div>
+              <span class="upload-slot-title">رخصة المركبة (وجه) *</span>
+            </label>
+            <label class="upload-slot" data-slot="vehicle_license_back">
+              <input type="file" accept="image/*" data-doc-key="vehicle_license_back" required>
+              <div class="upload-thumb" data-thumb="vehicle_license_back">ارفع الظهر</div>
+              <span class="upload-slot-title">رخصة المركبة (ظهر) *</span>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="dialog-foot">
+        <button type="button" class="btn btn-outline" id="dr-cancel-btn">إغلاق</button>
+        <button type="submit" class="btn btn-orange" id="dr-submit-btn">إرسال الطلب والأوراق للمراجعة</button>
       </div>
     </form>
   </dialog>
@@ -490,8 +559,8 @@
   <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="true"></div>
 
   <script src="js/data.js"></script>
-  <script src="js/supabase-client.js"></script>
   <script src="js/auth.js"></script>
+  <script src="js/map-zones.js"></script>
   <script src="js/site.js"></script>
 </body>
 </html>
