@@ -127,13 +127,16 @@
           <span class="badge badge-purple">الدخول الرسمي بحساب Google</span>
           <h1>بوابة إدارة منظومة سِكّة</h1>
           <p>اضغط على زر Google الرسمي أدناه للمتابعة مباشرة بحساب Google الموجود على جهازك. الدخول مقتصر على المالك والمشرفين المعتمدين فقط.</p>
-          <div id="gate-real-gis-slot" style="display:flex;justify-content:center;"></div>
+          <div id="gate-real-gis-slot" style="display:flex;justify-content:center;min-block-size:44px;"></div>
           <div class="gate-actions">
             <button type="button" class="btn-google btn-google-lg" id="gate-official-google-btn" style="inline-size:100%;">
               ${window.SekkaAuth.GOOGLE_ICON_SVG}
-              <span>المتابعة بحساب Google الرسمي</span>
+              <span>فتح صفحة تسجيل دخول Google الرسمية</span>
             </button>
-            <a href="${backHref}" class="btn btn-outline">← العودة للموقع العام</a>
+            <div style="display:flex;gap:0.5rem;justify-content:center;flex-wrap:wrap;">
+              <a href="${backHref}" class="btn btn-sm btn-outline">← العودة للموقع العام</a>
+              <button type="button" class="btn btn-sm btn-ghost" id="gate-reset-cid-btn">تعديل Client ID</button>
+            </div>
           </div>`;
 
         window.SekkaAuth.mountOfficialGoogleButton(
@@ -144,24 +147,28 @@
         card.querySelector('#gate-official-google-btn').addEventListener('click', () => {
           window.SekkaAuth.startOfficialGoogleRedirect('admin');
         });
+        card.querySelector('#gate-reset-cid-btn').addEventListener('click', () => {
+          window.SekkaAuth.saveAuthConfig({ googleClientId: '', googleMapsApiKey: authCfg.googleMapsApiKey });
+          evaluateAccessGate();
+        });
       } else {
-        // First-time Owner Google OAuth Client ID setup — STILL requires real accounts.google.com verification!
+        // First-time Owner Google OAuth Client ID setup — STILL requires real Google verification!
         const originUrl = location.origin && location.origin !== 'null' ? location.origin : 'https://your-site.workers.dev';
         const rootRedirect = window.SekkaAuth.getCanonicalRootUrl() || (originUrl + '/');
         card.innerHTML = `
           <img src="assets/sekka-logo.webp" alt="سِكّة" class="gate-logo">
           <span class="badge badge-orange">تفعيل تسجيل دخول Google الرسمي</span>
           <h1>ربط بوابة Google الرسمية</h1>
-          <p>الصق <strong>Google OAuth Web Client ID</strong> الذي أنشأته في Google Cloud Console، ثم اضغط متابعة ليفتح لك تسجيل دخول Google الرسمي مباشرةً:</p>
+          <p>الصق <strong>Google OAuth Web Client ID</strong> الذي أنشأته في Google Cloud Console، ثم اضغط حفظ لتظهر لك نافذة الدخول الرسمية بحساب Google مباشرةً:</p>
           <form id="gate-setup-client-form" style="inline-size:100%;display:grid;gap:0.75rem;text-align:start;">
             <div class="field">
               <label for="gate-cid-input">Google OAuth Web Client ID</label>
               <input class="input" id="gate-cid-input" dir="ltr" required placeholder="1234567890-xxxxxxx.apps.googleusercontent.com">
-              <span class="field-hint">تأكد من إضافة الرابطين التاليين في Google Cloud Console:<br>JavaScript origin: <code dir="ltr">${esc(originUrl)}</code><br>Redirect URI: <code dir="ltr">${esc(rootRedirect)}</code></span>
+              <span class="field-hint">تأكد من إضافة الرابطين التاليين في Google Cloud Console:<br>Authorized JavaScript origin: <code dir="ltr">${esc(originUrl)}</code><br>Authorized redirect URI: <code dir="ltr">${esc(rootRedirect)}</code></span>
             </div>
             <button type="submit" class="btn-google btn-google-lg" style="inline-size:100%;">
               ${window.SekkaAuth.GOOGLE_ICON_SVG}
-              <span>حفظ والمتابعة إلى صفحة Google الرسمية</span>
+              <span>حفظ وتفعيل زر Google الرسمي</span>
             </button>
           </form>
           <a href="${backHref}" class="btn btn-outline" style="inline-size:100%;">← العودة للموقع العام</a>`;
@@ -174,7 +181,8 @@
             return;
           }
           window.SekkaAuth.saveAuthConfig({ googleClientId: cid, googleMapsApiKey: authCfg.googleMapsApiKey });
-          window.SekkaAuth.startOfficialGoogleRedirect('admin');
+          toast('تم تفعيل Google OAuth — اختر حسابك الآن من زر Google الرسمي', 'success');
+          evaluateAccessGate();
         });
       }
     } else {
@@ -1405,7 +1413,10 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
-    window.SekkaAuth.handleGoogleOAuthCallback();
+    const cb = window.SekkaAuth.handleGoogleOAuthCallback();
+    if (cb && cb.error) {
+      toast('تعذّر إتمام تسجيل الدخول من Google (' + cb.error + ') — جرّب زر Google الرسمي أعلاه.', 'error');
+    }
     applyLang(lang);
     const hv = location.hash.replace('#', '');
     if (VIEW_TITLES[hv]) currentView = hv;
