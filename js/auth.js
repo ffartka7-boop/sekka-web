@@ -1,13 +1,12 @@
 /* ============================================================================
-   SEKKA UNIFIED PLATFORM — Official Google OAuth 2.0 & Role Authorization
+   SEKKA UNIFIED PLATFORM — Official Google OAuth 2.0 & GIS One-Tap Engine
    - ZERO email/password forms, ZERO "Forgot password", ZERO fake logins.
-   - Uses Official Google Identity Services (GIS) & Official Google OAuth 2.0
-     Redirect (`https://accounts.google.com/o/oauth2/v2/auth`) so users on any
-     phone or computer tap their device Google account -> Continue -> Signed in.
+   - Uses Official Google Identity Services (GIS One-Tap & Official Button)
+     AND normalized Root OAuth 2.0 Redirect (`https://accounts.google.com/o/oauth2/v2/auth`)
+     so only ONE Origin and ONE Redirect URI are ever needed in Google Cloud Console.
+   - Works cleanly on Cloudflare Workers (`*.workers.dev`), Cloudflare Pages
+     (`*.pages.dev`), Custom Domains, and GitHub Pages (`/sekka-web/`).
    - Owner email verified via SHA-256 digest only (never stored in plaintext).
-   - Owner can dynamically add/manage authorized Admin Google accounts inside
-     the Admin Dashboard (`authorizedAdmins`), also stored by normalized email
-     in owner-managed state.
    ============================================================================ */
 
 window.SekkaAuth = (() => {
@@ -18,11 +17,11 @@ window.SekkaAuth = (() => {
   const NONCE_KEY = 'sekka-google-oauth-nonce';
   const RETURN_KEY = 'sekka-google-oauth-return';
 
-  // Drop in your public Google OAuth Web Client ID here once created in Google Cloud Console:
-  // e.g. '1234567890-xxxxxxxxxxxxxxxx.apps.googleusercontent.com'
+  // Public Google OAuth 2.0 Web Client ID (`xxxx.apps.googleusercontent.com`)
+  // Safe in frontend code; restricted by Authorized Origins in Google Cloud Console.
   const DEFAULT_GOOGLE_CLIENT_ID = '';
 
-  // SHA-256 hashes of authorized Owner Gmail (canonical @gmail.com)
+  // SHA-256 hash of authorized Owner Gmail (canonical @gmail.com)
   const OWNER_EMAIL_HASHES = new Set([
     'b524d9c16d5b243343f38fc0cc23ba5d56293a0dccd8a4ea37899a6615d96d18'
   ]);
@@ -89,6 +88,24 @@ window.SekkaAuth = (() => {
     if (window.crypto?.getRandomValues) window.crypto.getRandomValues(arr);
     else for (let i = 0; i < 16; i++) arr[i] = Math.floor(Math.random() * 256);
     return Array.from(arr, b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  // Always compute ONE clean canonical site root URL (handles root workers.dev AND subpath /sekka-web/)
+  function getCanonicalRootUrl() {
+    if (!location.origin || location.origin === 'null') return '';
+    const baseDir = location.pathname.replace(/(index\.html|admin\.html|admin\/?)$/i, '');
+    const normalized = baseDir.endsWith('/') ? baseDir : baseDir + '/';
+    return location.origin + normalized;
+  }
+
+  function getAdminPageUrl() {
+    const root = getCanonicalRootUrl();
+    if (!root) return 'admin.html';
+    // On Cloudflare Workers/Pages (*.workers.dev / *.pages.dev), /admin is the clean Pretty URL
+    if (/\.workers\.dev$|\.pages\.dev$/i.test(location.hostname)) {
+      return root + 'admin';
+    }
+    return root + 'admin.html';
   }
 
   function loadAuthConfig() {
@@ -189,38 +206,54 @@ window.SekkaAuth = (() => {
     window.dispatchEvent(new CustomEvent('sekka-auth-change', { detail: null }));
   }
 
-  // Handle Official Google OAuth 2.0 Redirect Callback (#id_token=...)
+  // Handle Official Google OAuth 2.0 Redirect Callback (#id_token=... or ?error=...)
   function handleGoogleOAuthCallback() {
-    if (!location.hash || !location.hash.includes('id_token=')) return null;
+    if (!location.hash) return null;
+    const params = new URLSearchParams(location.hash.slice(1));
+    if (params.get('error')) {
+      const err = params.get('error');
+      history.replaceState(null, '', location.pathname + location.search);
+      return { error: err };
+    }
+    const idToken = params.get('id_token');
+    if (!idToken) return null;
     try {
-      const params = new URLSearchParams(location.hash.slice(1));
-      const idToken = params.get('id_token');
-      if (!idToken) return null;
       const payload = decodeJwtPayload(idToken);
       const expectedNonce = sessionStorage.getItem(NONCE_KEY);
       sessionStorage.removeItem(NONCE_KEY);
       if (expectedNonce && payload?.nonce && payload.nonce !== expectedNonce) {
-        return null; // Reject mismatched nonce
+        return { error: 'nonce_mismatch' };
       }
       const session = saveGoogleSessionFromPayload(payload);
       history.replaceState(null, '', location.pathname + location.search);
+
+      // If sign-in originated from /admin, automatically return to /admin cleanly!
+      const returnTarget = sessionStorage.getItem(RETURN_KEY);
+      sessionStorage.removeItem(RETURN_KEY);
+      if (session && returnTarget === 'admin' && !/\/admin(\.html)?\/?$/i.test(location.pathname)) {
+        location.replace(getAdminPageUrl());
+        return session;
+      }
       return session;
     } catch (_) {
       return null;
     }
   }
 
-  // Official Google OAuth 2.0 Redirect (works seamlessly on Android Chrome Custom Tabs, iOS Safari & Desktop)
-  function startOfficialGoogleRedirect(targetPageUrl) {
+  // Official Google OAuth 2.0 Redirect using ONE canonical root redirect_uri
+  function startOfficialGoogleRedirect(returnTarget = 'home') {
     const cfg = loadAuthConfig();
     if (!cfg.googleClientId) {
       return { ok: false, reason: 'NOT_CONFIGURED' };
     }
-    const redirectUri = targetPageUrl || (location.origin + location.pathname);
+    const redirectUri = getCanonicalRootUrl();
+    if (!redirectUri) {
+      return { ok: false, reason: 'LOCAL_FILE_UNSUPPORTED' };
+    }
     const nonce = randomNonce();
     try {
       sessionStorage.setItem(NONCE_KEY, nonce);
-      sessionStorage.setItem(RETURN_KEY, location.href);
+      sessionStorage.setItem(RETURN_KEY, returnTarget);
     } catch (_) {}
 
     const params = new URLSearchParams({
@@ -235,11 +268,19 @@ window.SekkaAuth = (() => {
     return { ok: true };
   }
 
-  // Official Google Identity Services (GIS One-Tap + Official Rendered Button)
+  // Official Google Identity Services (GIS One-Tap + Official Rendered Button — needs ONLY JavaScript Origin!)
+  let gisInitializedFor = '';
+  let gisListeners = [];
+
   function loadGisSdk() {
     return new Promise((resolve) => {
       if (window.google?.accounts?.id) return resolve(true);
-      if (document.getElementById('google-gis-sdk')) return resolve(false);
+      const existing = document.getElementById('google-gis-sdk');
+      if (existing) {
+        existing.addEventListener('load', () => resolve(Boolean(window.google?.accounts?.id)), { once: true });
+        setTimeout(() => resolve(Boolean(window.google?.accounts?.id)), 2000);
+        return;
+      }
       const s = document.createElement('script');
       s.id = 'google-gis-sdk';
       s.src = 'https://accounts.google.com/gsi/client';
@@ -251,30 +292,36 @@ window.SekkaAuth = (() => {
     });
   }
 
-  async function mountOfficialGoogleButton(containerEl, onSignedIn, enableOneTap = false) {
+  async function mountOfficialGoogleButton(containerEl, onSignedIn, options = {}) {
     const cfg = loadAuthConfig();
     if (!cfg.googleClientId) return false;
     const ok = await loadGisSdk();
     if (!ok || !window.google?.accounts?.id) return false;
 
-    window.google.accounts.id.initialize({
-      client_id: cfg.googleClientId,
-      callback: (resp) => {
-        const payload = decodeJwtPayload(resp.credential);
-        const session = saveGoogleSessionFromPayload(payload);
-        if (session && onSignedIn) onSignedIn(session);
-      },
-      auto_select: false,
-      cancel_on_tap_outside: true,
-      context: 'signin'
-    });
+    if (onSignedIn && !gisListeners.includes(onSignedIn)) gisListeners.push(onSignedIn);
+
+    if (gisInitializedFor !== cfg.googleClientId) {
+      window.google.accounts.id.initialize({
+        client_id: cfg.googleClientId,
+        callback: (resp) => {
+          const payload = decodeJwtPayload(resp.credential);
+          const session = saveGoogleSessionFromPayload(payload);
+          if (session) gisListeners.forEach(fn => { try { fn(session); } catch (_) {} });
+        },
+        auto_select: false,
+        cancel_on_tap_outside: true,
+        context: 'signin',
+        itp_support: true
+      });
+      gisInitializedFor = cfg.googleClientId;
+    }
 
     if (containerEl) {
       containerEl.innerHTML = '';
       window.google.accounts.id.renderButton(containerEl, {
-        type: 'standard',
+        type: options.compact ? 'icon' : 'standard',
         theme: 'outline',
-        size: 'large',
+        size: options.size || 'large',
         shape: 'pill',
         text: 'continue_with',
         logo_alignment: 'center',
@@ -282,7 +329,7 @@ window.SekkaAuth = (() => {
       });
     }
 
-    if (enableOneTap && !getSession()) {
+    if (options.enableOneTap && !getSession()) {
       try { window.google.accounts.id.prompt(); } catch (_) {}
     }
     return true;
@@ -297,6 +344,8 @@ window.SekkaAuth = (() => {
 
   return {
     sha256Hex,
+    getCanonicalRootUrl,
+    getAdminPageUrl,
     loadAuthConfig,
     saveAuthConfig,
     isOwnerEmail,

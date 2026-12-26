@@ -123,14 +123,19 @@
 
   // --- Official Google Sign-In ONLY (Zero email/password fields, Zero Admin link for regular users) ---
   function handleOfficialGoogleClick() {
-    const res = window.SekkaAuth.startOfficialGoogleRedirect();
+    const res = window.SekkaAuth.startOfficialGoogleRedirect('home');
     if (!res.ok) {
-      toast('تسجيل الدخول الرسمي بـ Google قيد التفعيل الآن — يمكنك التصفح والتسجيل كزائر بحرية.', 'orange');
+      if (res.reason === 'LOCAL_FILE_UNSUPPORTED') {
+        toast('تسجيل دخول Google الرسمي يعمل على رابط الموقع (HTTPS) وليس من ملف محلي.', 'orange');
+      } else {
+        toast('تسجيل الدخول الرسمي بـ Google بانتظار تثبيت معرّف العميل (Client ID) — يمكنك التصفح كزائر الآن.', 'orange');
+      }
     }
   }
 
   function renderAuthUi() {
     const session = window.SekkaAuth.getSession();
+    const hasClientId = Boolean(window.SekkaAuth.loadAuthConfig().googleClientId);
     const headerSlot = document.getElementById('header-auth-slot');
     const drawerSlot = document.getElementById('drawer-auth-slot');
     const adminSlot = document.getElementById('drawer-admin-slot');
@@ -140,31 +145,45 @@
 
     if (!session) {
       if (headerSlot) {
-        headerSlot.innerHTML = `<button type="button" class="btn-google" id="header-google-btn" aria-label="تسجيل الدخول باستخدام Google">
-          ${window.SekkaAuth.GOOGLE_ICON_SVG}
-          <span class="google-btn-label-long">المتابعة بحساب Google</span>
-        </button>`;
-        headerSlot.querySelector('#header-google-btn').addEventListener('click', handleOfficialGoogleClick);
+        headerSlot.innerHTML = `<div id="header-gis-slot"></div>
+          <button type="button" class="btn-google" id="header-google-btn" aria-label="تسجيل الدخول باستخدام Google">
+            ${window.SekkaAuth.GOOGLE_ICON_SVG}
+            <span class="google-btn-label-long">المتابعة بحساب Google</span>
+          </button>`;
+        const fallbackBtn = headerSlot.querySelector('#header-google-btn');
+        fallbackBtn.addEventListener('click', handleOfficialGoogleClick);
+        if (hasClientId) {
+          window.SekkaAuth.mountOfficialGoogleButton(
+            headerSlot.querySelector('#header-gis-slot'),
+            (s) => { renderAuthUi(); toast(`أهلاً بك يا ${s.name}`, 'success'); },
+            { size: 'medium', enableOneTap: true }
+          ).then((mounted) => {
+            if (mounted) fallbackBtn.hidden = true;
+          });
+        }
       }
       if (drawerSlot) {
         drawerSlot.innerHTML = `
           <div style="font-size:0.86rem;font-weight:800;">تسجيل الدخول بضغطة واحدة</div>
           <p style="font-size:0.78rem;color:var(--text-muted);">اضغط الزر الرسمي للمتابعة بحساب Google المسجّل على جهازك مباشرةً أو تصفح كزائر.</p>
-          <div id="drawer-gis-btn-slot"></div>
+          <div id="drawer-gis-btn-slot" style="display:flex;justify-content:center;"></div>
           <button type="button" class="btn-google" id="drawer-google-btn" style="inline-size:100%;">
             ${window.SekkaAuth.GOOGLE_ICON_SVG}
             <span>المتابعة بحساب Google</span>
           </button>`;
-        drawerSlot.querySelector('#drawer-google-btn').addEventListener('click', () => {
+        const drawerBtn = drawerSlot.querySelector('#drawer-google-btn');
+        drawerBtn.addEventListener('click', () => {
           setDrawerOpen(false);
           handleOfficialGoogleClick();
         });
-        // Mount real GIS One-Tap if configured
-        if (window.SekkaAuth.loadAuthConfig().googleClientId) {
-          window.SekkaAuth.mountOfficialGoogleButton(drawerSlot.querySelector('#drawer-gis-btn-slot'), (s) => {
-            renderAuthUi();
-            toast(`أهلاً بك يا ${s.name}`, 'success');
-          }, true);
+        if (hasClientId) {
+          window.SekkaAuth.mountOfficialGoogleButton(
+            drawerSlot.querySelector('#drawer-gis-btn-slot'),
+            (s) => { setDrawerOpen(false); renderAuthUi(); toast(`أهلاً بك يا ${s.name}`, 'success'); },
+            { size: 'large', enableOneTap: false }
+          ).then((mounted) => {
+            if (mounted) drawerBtn.hidden = true;
+          });
         }
       }
     } else {
@@ -205,19 +224,12 @@
         adminSlot.innerHTML = `
           <div class="drawer-section">
             <span class="drawer-section-title">الإدارة</span>
-            <a class="drawer-link drawer-admin-link" href="admin.html" id="drawer-admin-link">
+            <a class="drawer-link drawer-admin-link" href="${esc(window.SekkaAuth.getAdminPageUrl())}" id="drawer-admin-link">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
               <span>لوحة التحكم</span>
               <span class="badge badge-purple" style="margin-inline-start:auto;font-size:0.7rem;">${esc(session.roleLabel)}</span>
             </a>
           </div>`;
-        if (window.__SEKKA_SINGLE_FILE__) {
-          adminSlot.querySelector('#drawer-admin-link')?.addEventListener('click', (e) => {
-            e.preventDefault();
-            setDrawerOpen(false);
-            window.__SEKKA_SWITCH_TO_ADMIN__?.();
-          });
-        }
       }
     }
   }
@@ -445,7 +457,9 @@
     applyCmsConfig();
     renderJourney();
     renderAuthUi();
-    if (cbSession) {
+    if (cbSession?.error) {
+      toast('لم يكتمل تسجيل الدخول عبر Google — تأكد من مطابقة الرابط في Google Cloud Console.', 'error');
+    } else if (cbSession?.name) {
       toast(`أهلاً بك يا ${cbSession.name} — تم تسجيل دخولك بحساب Google بنجاح`, 'success');
     }
 

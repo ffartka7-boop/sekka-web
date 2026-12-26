@@ -117,11 +117,11 @@
     gate.hidden = false;
     document.getElementById('dash-content').innerHTML = '';
 
-    const backHref = 'index.html';
+    const backHref = window.SekkaAuth.getCanonicalRootUrl() || 'index.html';
 
     if (!session) {
       if (authCfg.googleClientId) {
-        // 100% Real Official Google Sign-In Gate (redirects directly to accounts.google.com!)
+        // 100% Real Official Google Sign-In Gate (GIS One-Tap + Official accounts.google.com redirect!)
         card.innerHTML = `
           <img src="assets/sekka-logo.webp" alt="سِكّة" class="gate-logo">
           <span class="badge badge-purple">الدخول الرسمي بحساب Google</span>
@@ -136,24 +136,28 @@
             <a href="${backHref}" class="btn btn-outline">← العودة للموقع العام</a>
           </div>`;
 
-        window.SekkaAuth.mountOfficialGoogleButton(card.querySelector('#gate-real-gis-slot'), () => evaluateAccessGate(), true);
+        window.SekkaAuth.mountOfficialGoogleButton(
+          card.querySelector('#gate-real-gis-slot'),
+          () => evaluateAccessGate(),
+          { size: 'large', enableOneTap: true }
+        );
         card.querySelector('#gate-official-google-btn').addEventListener('click', () => {
-          window.SekkaAuth.startOfficialGoogleRedirect(location.origin + location.pathname);
+          window.SekkaAuth.startOfficialGoogleRedirect('admin');
         });
       } else {
         // First-time Owner Google OAuth Client ID setup — STILL requires real accounts.google.com verification!
-        const originUrl = location.origin && location.origin !== 'null' ? location.origin : 'https://ffartka7-boop.github.io';
-        const pageUrl = originUrl + location.pathname;
+        const originUrl = location.origin && location.origin !== 'null' ? location.origin : 'https://your-site.workers.dev';
+        const rootRedirect = window.SekkaAuth.getCanonicalRootUrl() || (originUrl + '/');
         card.innerHTML = `
           <img src="assets/sekka-logo.webp" alt="سِكّة" class="gate-logo">
           <span class="badge badge-orange">تفعيل تسجيل دخول Google الرسمي</span>
           <h1>ربط بوابة Google الرسمية</h1>
-          <p>لكي يوجّه زر Google المستخدمين إلى صفحة <strong>accounts.google.com</strong> الرسمية ويدخلوا بحسابات أجهزتهم بضغطة واحدة بدون كلمة سر، أدخل <strong>Google OAuth Web Client ID</strong> الخاص بك:</p>
+          <p>الصق <strong>Google OAuth Web Client ID</strong> الذي أنشأته في Google Cloud Console، ثم اضغط متابعة ليفتح لك تسجيل دخول Google الرسمي مباشرةً:</p>
           <form id="gate-setup-client-form" style="inline-size:100%;display:grid;gap:0.75rem;text-align:start;">
             <div class="field">
               <label for="gate-cid-input">Google OAuth Web Client ID</label>
               <input class="input" id="gate-cid-input" dir="ltr" required placeholder="1234567890-xxxxxxx.apps.googleusercontent.com">
-              <span class="field-hint">في Google Cloud Console أضف:<br>Origin: <code dir="ltr">${esc(originUrl)}</code><br>Redirect URI: <code dir="ltr">${esc(pageUrl)}</code></span>
+              <span class="field-hint">تأكد من إضافة الرابطين التاليين في Google Cloud Console:<br>JavaScript origin: <code dir="ltr">${esc(originUrl)}</code><br>Redirect URI: <code dir="ltr">${esc(rootRedirect)}</code></span>
             </div>
             <button type="submit" class="btn-google btn-google-lg" style="inline-size:100%;">
               ${window.SekkaAuth.GOOGLE_ICON_SVG}
@@ -170,7 +174,7 @@
             return;
           }
           window.SekkaAuth.saveAuthConfig({ googleClientId: cid, googleMapsApiKey: authCfg.googleMapsApiKey });
-          window.SekkaAuth.startOfficialGoogleRedirect(location.origin + location.pathname);
+          window.SekkaAuth.startOfficialGoogleRedirect('admin');
         });
       }
     } else {
@@ -194,7 +198,7 @@
 
       card.querySelector('#gate-switch-btn').addEventListener('click', () => {
         window.SekkaAuth.signOut();
-        window.SekkaAuth.startOfficialGoogleRedirect(location.origin + location.pathname);
+        window.SekkaAuth.startOfficialGoogleRedirect('admin');
       });
       card.querySelector('#gate-signout-btn').addEventListener('click', () => {
         window.SekkaAuth.signOut();
