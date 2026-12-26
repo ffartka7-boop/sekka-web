@@ -17,11 +17,13 @@ def inline_page(src_file):
     def sub_css(m):
         href = m.group(1)
         if href.startswith('http'): return m.group(0)
-        return f'<style>\n/* {href} */\n{read(href)}\n</style>'
+        rel = href.split('?', 1)[0]
+        return f'<style>\n/* {rel} */\n{read(rel)}\n</style>'
     def sub_js(m):
         src = m.group(1)
         if src.startswith('http'): return m.group(0)
-        return f'<script>\n/* {src} */\n{read(src)}\n</script>'
+        rel = src.split('?', 1)[0]
+        return f'<script>\n/* {rel} */\n{read(rel)}\n</script>'
     html = re.sub(r'<link\s+rel="stylesheet"\s+href="([^"]+)">', sub_css, html)
     html = re.sub(r'<script\s+src="([^"]+)"></script>', sub_js, html)
     for img_path in (ROOT / 'assets').glob('*.webp'):

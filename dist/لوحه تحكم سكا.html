@@ -3533,7 +3533,7 @@ window.SekkaAuth = (() => {
 
   // Public Google OAuth 2.0 Web Client ID (`xxxx.apps.googleusercontent.com`)
   // Safe in frontend code; restricted by Authorized Origins in Google Cloud Console.
-  const DEFAULT_GOOGLE_CLIENT_ID = '';
+  const DEFAULT_GOOGLE_CLIENT_ID = '221569334518-f45k8ee8bnebi2fmuqtrjerira08al6q.apps.googleusercontent.com';
 
   // SHA-256 hash of authorized Owner Gmail (canonical @gmail.com)
   const OWNER_EMAIL_HASHES = new Set([
@@ -3627,9 +3627,11 @@ window.SekkaAuth = (() => {
       const raw = localStorage.getItem(CFG_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
+        const storedCid = String(parsed.googleClientId || '').trim();
+        const validStoredCid = storedCid.includes('.apps.googleusercontent.com') ? storedCid : '';
         return {
-          googleClientId: (parsed.googleClientId || DEFAULT_GOOGLE_CLIENT_ID || '').trim(),
-          googleMapsApiKey: (parsed.googleMapsApiKey || '').trim()
+          googleClientId: (validStoredCid || DEFAULT_GOOGLE_CLIENT_ID || '').trim(),
+          googleMapsApiKey: String(parsed.googleMapsApiKey || '').trim()
         };
       }
     } catch (_) {}
@@ -3695,6 +3697,8 @@ window.SekkaAuth = (() => {
 
   function saveGoogleSessionFromPayload(payload) {
     if (!payload || !payload.email || payload.email_verified === false) return null;
+    const cfg = loadAuthConfig();
+    if (cfg.googleClientId && payload.aud && payload.aud !== cfg.googleClientId) return null;
     const email = String(payload.email).trim().toLowerCase();
     const role = resolveRole(email);
     const session = {
@@ -3792,7 +3796,7 @@ window.SekkaAuth = (() => {
       const existing = document.getElementById('google-gis-sdk');
       if (existing) {
         existing.addEventListener('load', () => resolve(Boolean(window.google?.accounts?.id)), { once: true });
-        setTimeout(() => resolve(Boolean(window.google?.accounts?.id)), 2000);
+        setTimeout(() => resolve(Boolean(window.google?.accounts?.id)), 2500);
         return;
       }
       const s = document.createElement('script');
@@ -3832,21 +3836,30 @@ window.SekkaAuth = (() => {
 
     if (containerEl) {
       containerEl.innerHTML = '';
-      window.google.accounts.id.renderButton(containerEl, {
-        type: options.compact ? 'icon' : 'standard',
-        theme: 'outline',
-        size: options.size || 'large',
-        shape: 'pill',
-        text: 'continue_with',
-        logo_alignment: 'center',
-        locale: document.documentElement.lang === 'en' ? 'en' : 'ar'
-      });
+      const btnCfg = options.compact
+        ? {
+            type: 'icon',
+            theme: 'outline',
+            size: options.size || 'medium',
+            shape: 'circle'
+          }
+        : {
+            type: 'standard',
+            theme: 'outline',
+            size: options.size || 'large',
+            shape: 'pill',
+            text: 'continue_with',
+            logo_alignment: 'center',
+            locale: document.documentElement.lang === 'en' ? 'en' : 'ar',
+            ...(options.width ? { width: options.width } : {})
+          };
+      window.google.accounts.id.renderButton(containerEl, btnCfg);
     }
 
     if (options.enableOneTap && !getSession()) {
       try { window.google.accounts.id.prompt(); } catch (_) {}
     }
-    return true;
+    return !containerEl || containerEl.childElementCount > 0;
   }
 
   const GOOGLE_ICON_SVG = `<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true" style="flex-shrink:0;">

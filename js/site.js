@@ -153,10 +153,14 @@
         const fallbackBtn = headerSlot.querySelector('#header-google-btn');
         fallbackBtn.addEventListener('click', handleOfficialGoogleClick);
         if (hasClientId) {
+          const isNarrow = window.innerWidth < 640;
           window.SekkaAuth.mountOfficialGoogleButton(
             headerSlot.querySelector('#header-gis-slot'),
-            (s) => { renderAuthUi(); toast(`أهلاً بك يا ${s.name}`, 'success'); },
-            { size: 'medium', enableOneTap: true }
+            (s) => {
+              renderAuthUi();
+              toast(s.canAccessAdmin ? `أهلاً بك يا ${s.name} — افتح القائمة (☰) للدخول إلى لوحة التحكم` : `أهلاً بك يا ${s.name}`, 'success');
+            },
+            { compact: isNarrow, size: 'medium', enableOneTap: true }
           ).then((mounted) => {
             if (mounted) fallbackBtn.hidden = true;
           });
@@ -166,10 +170,10 @@
         drawerSlot.innerHTML = `
           <div style="font-size:0.86rem;font-weight:800;">تسجيل الدخول بضغطة واحدة</div>
           <p style="font-size:0.78rem;color:var(--text-muted);">اضغط الزر الرسمي للمتابعة بحساب Google المسجّل على جهازك مباشرةً أو تصفح كزائر.</p>
-          <div id="drawer-gis-btn-slot" style="display:flex;justify-content:center;"></div>
+          <div id="drawer-gis-btn-slot" style="display:flex;justify-content:center;min-block-size:42px;"></div>
           <button type="button" class="btn-google" id="drawer-google-btn" style="inline-size:100%;">
             ${window.SekkaAuth.GOOGLE_ICON_SVG}
-            <span>المتابعة بحساب Google</span>
+            <span>${hasClientId ? 'فتح صفحة Google الرسمية' : 'المتابعة بحساب Google'}</span>
           </button>`;
         const drawerBtn = drawerSlot.querySelector('#drawer-google-btn');
         drawerBtn.addEventListener('click', () => {
@@ -179,11 +183,13 @@
         if (hasClientId) {
           window.SekkaAuth.mountOfficialGoogleButton(
             drawerSlot.querySelector('#drawer-gis-btn-slot'),
-            (s) => { setDrawerOpen(false); renderAuthUi(); toast(`أهلاً بك يا ${s.name}`, 'success'); },
-            { size: 'large', enableOneTap: false }
-          ).then((mounted) => {
-            if (mounted) drawerBtn.hidden = true;
-          });
+            (s) => {
+              setDrawerOpen(false);
+              renderAuthUi();
+              toast(s.canAccessAdmin ? `أهلاً بك يا ${s.name} — تم تفعيل لوحة التحكم في القائمة (☰)` : `أهلاً بك يا ${s.name}`, 'success');
+            },
+            { size: 'large', width: 260, enableOneTap: false }
+          );
         }
       }
     } else {
