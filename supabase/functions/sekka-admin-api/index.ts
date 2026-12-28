@@ -143,6 +143,120 @@ async function batchSignUrls(sb, bucket, paths, ttlSeconds = 3600) {
   }
   return map;
 }
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const ea = new TextEncoder().encode(a);
+  const eb = new TextEncoder().encode(b);
+  if (ea.length !== eb.length || ea.length === 0) return false;
+  let diff = 0;
+  for (let i = 0; i < ea.length; i++) diff |= ea[i] ^ eb[i];
+  return diff === 0;
+}
+function normalizeBucketPath(bucket: string, rawPath: string): string {
+  const trimmed = String(rawPath || "").trim().replace(/^\/+/, "");
+  return trimmed.startsWith(bucket + "/") ? trimmed.slice(bucket.length + 1) : trimmed;
+}
+async function runDeliveryProofsCleanup(sb, retentionDays = 3, triggerSource = "scheduled_cron", actor = null) {
+  const days = Math.max(1, Math.min(30, Number(retentionDays || 3) || 3));
+  const cutoffIso = new Date(Date.now() - days * 86400 * 1000).toISOString();
+  const nowIso = new Date().toISOString();
+  const [expiredObjectsRes, pickupOrdersRes, deliveryOrdersRes] = await Promise.all([
+    sb.rpc("admin_list_expired_delivery_proofs", {
+      p_retention_days: days
+    }),
+    sb.from("delivery_orders").select("id, pickup_proof_photo_path, pickup_proof_uploaded_at, picked_up_at, created_at").not("pickup_proof_photo_path", "is", null).limit(500),
+    sb.from("delivery_orders").select("id, delivery_proof_photo_path, delivery_proof_uploaded_at, delivered_at, created_at").not("delivery_proof_photo_path", "is", null).limit(500)
+  ]);
+  const expiredObjects = Array.isArray(expiredObjectsRes?.data) ? expiredObjectsRes.data : [];
+  const expiredPathSet = new Set();
+  let freedBytes = 0;
+  for (const obj of expiredObjects){
+    const clean = normalizeBucketPath("delivery-proofs", obj.object_name);
+    if (clean) {
+      expiredPathSet.add(clean);
+      freedBytes += Number(obj.size_bytes || 0);
+    }
+  }
+  const cutoffMs = new Date(cutoffIso).getTime();
+  const expiredPickupOrderIds = [];
+  for (const row of pickupOrdersRes?.data || []){
+    const clean = normalizeBucketPath("delivery-proofs", row.pickup_proof_photo_path);
+    const ts = new Date(row.pickup_proof_uploaded_at || row.picked_up_at || row.created_at || 0).getTime();
+    if ((clean && expiredPathSet.has(clean)) || (ts > 0 && ts <= cutoffMs)) {
+      expiredPickupOrderIds.push(row.id);
+      if (clean) expiredPathSet.add(clean);
+    }
+  }
+  const expiredDeliveryOrderIds = [];
+  for (const row of deliveryOrdersRes?.data || []){
+    const clean = normalizeBucketPath("delivery-proofs", row.delivery_proof_photo_path);
+    const ts = new Date(row.delivery_proof_uploaded_at || row.delivered_at || row.created_at || 0).getTime();
+    if ((clean && expiredPathSet.has(clean)) || (ts > 0 && ts <= cutoffMs)) {
+      expiredDeliveryOrderIds.push(row.id);
+      if (clean) expiredPathSet.add(clean);
+    }
+  }
+  const pathsToDelete = Array.from(expiredPathSet);
+  let deletedFilesCount = 0;
+  let hadStorageError = false;
+  for (let i = 0; i < pathsToDelete.length; i += 100){
+    const batch = pathsToDelete.slice(i, i + 100);
+    const { data: removed, error: remErr } = await sb.storage.from("delivery-proofs").remove(batch);
+    if (remErr) {
+      hadStorageError = true;
+    } else {
+      deletedFilesCount += Array.isArray(removed) ? removed.length : batch.length;
+    }
+  }
+  const clearedOrderIdSet = new Set();
+  if (expiredPickupOrderIds.length) {
+    await sb.from("delivery_orders").update({
+      pickup_proof_photo_path: null,
+      pickup_proof_purged_at: nowIso
+    }).in("id", expiredPickupOrderIds);
+    expiredPickupOrderIds.forEach((id)=>clearedOrderIdSet.add(id));
+  }
+  if (expiredDeliveryOrderIds.length) {
+    await sb.from("delivery_orders").update({
+      delivery_proof_photo_path: null,
+      delivery_proof_purged_at: nowIso
+    }).in("id", expiredDeliveryOrderIds);
+    expiredDeliveryOrderIds.forEach((id)=>clearedOrderIdSet.add(id));
+  }
+  const clearedOrdersCount = clearedOrderIdSet.size;
+  const runStatus = hadStorageError ? (deletedFilesCount > 0 ? "PARTIAL" : "FAILED") : "SUCCESS";
+  const detailsAr = deletedFilesCount > 0 || clearedOrdersCount > 0
+    ? `تم حذف ${deletedFilesCount} صورة إثبات منتهية الصلاحية (أقدم من ${days} أيام) وتحديث ${clearedOrdersCount} طلب.`
+    : `لا توجد صور إثبات أقدم من ${days} أيام للحذف.`;
+  await sb.from("storage_cleanup_runs").insert({
+    bucket_id: "delivery-proofs",
+    retention_days: days,
+    trigger_source: triggerSource === "admin_manual" ? "admin_manual" : "scheduled_cron",
+    actor_email: actor?.email || null,
+    deleted_files_count: deletedFilesCount,
+    cleared_orders_count: clearedOrdersCount,
+    freed_bytes: freedBytes,
+    status: runStatus,
+    details_ar: detailsAr,
+    executed_at: nowIso
+  });
+  if (actor) {
+    await logAudit(sb, actor, "صور الإثبات", `تنظيف صور الإثبات المنتهية (+${days} أيام)`, `${deletedFilesCount} ملف / ${clearedOrdersCount} طلب`, detailsAr);
+  }
+  const { data: stats } = await sb.rpc("admin_delivery_proof_storage_stats", {
+    p_retention_days: days
+  });
+  return {
+    ok: true,
+    retentionDays: days,
+    deletedFilesCount,
+    clearedOrdersCount,
+    freedBytes,
+    status: runStatus,
+    detailsAr,
+    executedAt: nowIso,
+    stats: stats || null
+  };
+}
 async function logAudit(sb, me, scope, action, target, note = "") {
   try {
     await sb.from("admin_audit_logs").insert({
@@ -156,7 +270,7 @@ async function logAudit(sb, me, scope, action, target, note = "") {
   } catch (_) {}
 }
 async function buildBootstrapPayload(sb, me) {
-  const [driversRes, driverDocsRes, driverReqsRes, driverLocsRes, restaurantsRes, branchesRes, restDocsRes, restReqsRes, restNotesRes, ordersRes, orderItemsRes, orderReceiptsRes, orderHistoryRes, orderContactsRes, ledgerRes, restSettleRes, drvSettleRes, notifsRes, zonesRes, controlsRes, settingsRes, webAppsRes, ticketsRes, messagesRes, profilesRes, adminsRes, auditRes, authUsersRes, driverChangeReqsRes, returnReqsRes, driverEventsRes] = await Promise.all([
+  const [driversRes, driverDocsRes, driverReqsRes, driverLocsRes, restaurantsRes, branchesRes, restDocsRes, restReqsRes, restNotesRes, ordersRes, orderItemsRes, orderReceiptsRes, orderHistoryRes, orderContactsRes, ledgerRes, restSettleRes, drvSettleRes, notifsRes, zonesRes, controlsRes, settingsRes, webAppsRes, ticketsRes, messagesRes, profilesRes, adminsRes, auditRes, authUsersRes, driverChangeReqsRes, returnReqsRes, driverEventsRes, proofStatsRes, cleanupRunsRes] = await Promise.all([
     sb.from("drivers").select("*").order("created_at", {
       ascending: false
     }).limit(500),
@@ -245,7 +359,13 @@ async function buildBootstrapPayload(sb, me) {
     }).limit(250),
     sb.from("driver_order_events").select("*").order("created_at", {
       ascending: false
-    }).limit(400)
+    }).limit(400),
+    sb.rpc("admin_delivery_proof_storage_stats", {
+      p_retention_days: 3
+    }),
+    sb.from("storage_cleanup_runs").select("*").eq("bucket_id", "delivery-proofs").order("executed_at", {
+      ascending: false
+    }).limit(15)
   ]);
   const drivers = driversRes.data || [];
   const driverDocs = driverDocsRes.data || [];
@@ -457,9 +577,14 @@ async function buildBootstrapPayload(sb, me) {
     arr.push(ev);
     eventsByOrder.set(ev.order_id, arr);
   }
+  const RETENTION_MS = 3 * 86400 * 1000;
   const enrichedOrders = orders.map((o)=>{
     const rec = receiptByOrder.get(o.id) || null;
     const rr = returnByOrder.get(o.id) || null;
+    const pickupUpAt = o.pickup_proof_photo_path ? (o.pickup_proof_uploaded_at || o.picked_up_at || o.updated_at || o.created_at || null) : (o.pickup_proof_uploaded_at || null);
+    const deliveryUpAt = o.delivery_proof_photo_path ? (o.delivery_proof_uploaded_at || o.delivered_at || o.updated_at || o.created_at || null) : (o.delivery_proof_uploaded_at || null);
+    const pickupExpAt = o.pickup_proof_photo_path && pickupUpAt ? new Date(new Date(pickupUpAt).getTime() + RETENTION_MS).toISOString() : null;
+    const deliveryExpAt = o.delivery_proof_photo_path && deliveryUpAt ? new Date(new Date(deliveryUpAt).getTime() + RETENTION_MS).toISOString() : null;
     return {
       ...o,
       restaurant_name: restNameMap.get(o.restaurant_id) || "مطعم",
@@ -473,6 +598,12 @@ async function buildBootstrapPayload(sb, me) {
       receipt_url: receiptUrls.get(o.receipt_storage_path) || (rec ? receiptUrls.get(rec.storage_path) || "" : ""),
       pickup_proof_url: o.pickup_proof_photo_path ? deliveryProofUrls.get(o.pickup_proof_photo_path) || "" : "",
       delivery_proof_url: o.delivery_proof_photo_path ? deliveryProofUrls.get(o.delivery_proof_photo_path) || "" : "",
+      pickup_proof_uploaded_at: pickupUpAt,
+      delivery_proof_uploaded_at: deliveryUpAt,
+      pickup_proof_expires_at: pickupExpAt,
+      delivery_proof_expires_at: deliveryExpAt,
+      pickup_proof_purged_at: o.pickup_proof_purged_at || null,
+      delivery_proof_purged_at: o.delivery_proof_purged_at || null,
       return_request: rr || null,
       driver_events: eventsByOrder.get(o.id) || [],
       items: itemsByOrder.get(o.id) || [],
@@ -638,6 +769,11 @@ async function buildBootstrapPayload(sb, me) {
     platformSettings: settingsRes.data || null,
     driverChangeRequests: enrichedChangeRequests,
     returnRequests: enrichedReturnRequests,
+    proofRetention: {
+      retentionDays: 3,
+      stats: proofStatsRes?.data || null,
+      recentRuns: cleanupRunsRes?.data || []
+    },
     admins: adminsRes.data || [],
     auditLogs: auditRes.data || []
   };
@@ -650,6 +786,25 @@ Deno.serve(async (req)=>{
   }
   try {
     const sb = getAdminClient();
+    const cleanupHeader = req.headers.get("x-sekka-cleanup-secret") || "";
+    if (req.method === "POST" && cleanupHeader) {
+      const expectedSecret = Deno.env.get("SEKKA_PROOF_CLEANUP_SECRET") || "";
+      if (!expectedSecret || !timingSafeEqualStr(cleanupHeader, expectedSecret)) {
+        return jsonResp({
+          ok: false,
+          error: "UNAUTHORIZED_SCHEDULED_JOB"
+        }, 401);
+      }
+      const schedBody = await req.json().catch(()=>({}));
+      if (schedBody.action === "proofs_cleanup_scheduled") {
+        const result = await runDeliveryProofsCleanup(sb, schedBody.retentionDays || 3, "scheduled_cron", null);
+        return jsonResp(result);
+      }
+      return jsonResp({
+        ok: false,
+        error: "UNKNOWN_SCHEDULED_ACTION"
+      }, 400);
+    }
     const auth = await verifyGoogleAdmin(req, sb);
     if (!auth.ok) {
       return jsonResp({
@@ -1320,6 +1475,53 @@ Deno.serve(async (req)=>{
         ok: true
       });
     }
+    if (action === "order_proof_delete") {
+      const orderId = String(body.orderId || "");
+      const kind = String(body.kind || "").toLowerCase();
+      if (!orderId || (kind !== "pickup" && kind !== "delivery")) {
+        return jsonResp({
+          ok: false,
+          error: "INVALID_PROOF_DELETE_REQUEST"
+        }, 400);
+      }
+      const { data: ord } = await sb.from("delivery_orders").select("order_number, order_reference_number, pickup_proof_photo_path, delivery_proof_photo_path").eq("id", orderId).maybeSingle();
+      if (!ord) {
+        return jsonResp({
+          ok: false,
+          error: "ORDER_NOT_FOUND"
+        }, 404);
+      }
+      const rawPath = kind === "pickup" ? ord.pickup_proof_photo_path : ord.delivery_proof_photo_path;
+      const cleanPath = normalizeBucketPath("delivery-proofs", rawPath || "");
+      if (cleanPath) {
+        await sb.storage.from("delivery-proofs").remove([
+          cleanPath
+        ]);
+      }
+      const nowIso = new Date().toISOString();
+      const patch = kind === "pickup" ? {
+        pickup_proof_photo_path: null,
+        pickup_proof_purged_at: nowIso
+      } : {
+        delivery_proof_photo_path: null,
+        delivery_proof_purged_at: nowIso
+      };
+      const { error } = await sb.from("delivery_orders").update(patch).eq("id", orderId);
+      if (error) return jsonResp({
+        ok: false,
+        error: error.message
+      }, 400);
+      await logAudit(sb, me, "صور الإثبات", kind === "pickup" ? "حذف صورة إثبات الاستلام يدوياً" : "حذف صورة إثبات التسليم يدوياً", ord.order_reference_number || ord.order_number || orderId);
+      return jsonResp({
+        ok: true,
+        purgedAt: nowIso
+      });
+    }
+    if (action === "proofs_cleanup_now") {
+      const retentionDays = Math.max(1, Math.min(30, Number(body.retentionDays || 3) || 3));
+      const result = await runDeliveryProofsCleanup(sb, retentionDays, "admin_manual", me);
+      return jsonResp(result);
+    }
     if (action === "receipt_review") {
       const receiptId = String(body.receiptId || "");
       const st = String(body.verification_status || "");
@@ -1861,6 +2063,9 @@ Deno.serve(async (req)=>{
         }
       } else if (scope === "all_zones") {
         await sb.from("operating_zones").delete().neq("id", "00000000-0000-0000-0000-000000000000");
+      } else if (scope === "expired_delivery_proofs") {
+        const res = await runDeliveryProofsCleanup(sb, 3, "admin_manual", me);
+        return jsonResp(res);
       }
       await logAudit(sb, me, "النظام", "تنظيف بيانات جماعي", scope);
       return jsonResp({

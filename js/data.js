@@ -113,6 +113,11 @@ window.createEmptySekkaState = function createEmptySekkaState() {
     driverSettlements: [],
     driverChangeRequests: [],
     returnRequests: [],
+    proofRetention: {
+      retentionDays: 3,
+      stats: null,
+      recentRuns: []
+    },
     notifications: [],
     zones: [],
     webApplications: [],
@@ -139,8 +144,8 @@ window.createEmptySekkaState = function createEmptySekkaState() {
         sections: { ecosystem: true, downloads: true, journey: true, security: true, faq: true }
       },
       app_releases: {
-        partnerApp: { name: 'سِكّة للمطاعم والسوبر ماركت', version: '1.0.0', downloadUrl: '', storeUrl: '', fileName: '', sizeLabel: '', changelog: '', published: true, updatedAt: '' },
-        deliveryApp: { name: 'سِكّة توصيل (المندوب)', version: '0.9.0', downloadUrl: 'https://github.com/ffartka7-boop/sekka-delivery/releases/download/v0.9.0/sekka-delivery-v0.9.0-debug.apk', storeUrl: '', fileName: 'sekka-delivery-v0.9.0-debug.apk', sizeLabel: '56.3 MB', changelog: 'قيد الطلبين مع ضبابة الرادار + التعيين الإداري التلقائي للطلب الثالث والرابع + إثبات الصور والمحفظة اليومية والشهرية', published: true, updatedAt: '' }
+        partnerApp: { name: 'سِكّة فود للمطاعم والسوبر ماركت', version: '8.1.0', downloadUrl: 'https://github.com/ffartka7-boop/sekka-food/releases/download/v8.1.0/sekka-food-v8.1.0-debug.apk', storeUrl: '', fileName: 'sekka-food-v8.1.0-debug.apk', sizeLabel: '', changelog: 'توحيد الكود المزدوج للطلب بآخر ٣ أرقام غير متكررة + أكواد الاسترجاع ولوجو المطعم عالي الدقة وشات الدعم المباشر', published: true, updatedAt: '' },
+        deliveryApp: { name: 'سِكّة توصيل (المندوب)', version: '0.9.1', downloadUrl: 'https://github.com/ffartka7-boop/sekka-delivery/releases/download/v0.9.1/sekka-delivery-v0.9.1-debug.apk', storeUrl: '', fileName: 'sekka-delivery-v0.9.1-debug.apk', sizeLabel: '56.3 MB', changelog: 'قيد الطلبين بضبابة تلقائية على الرادار + استقبال الطلب الثالث والرابع المعيّن تلقائياً من الإدارة + إثبات الصور والمحفظة اليومية والشهرية', published: true, updatedAt: '' }
       }
     },
     platformSettings: {

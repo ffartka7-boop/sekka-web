@@ -25,11 +25,50 @@
     } catch (_) { return '—'; }
   };
 
+  const formatBytes = (bytes) => {
+    const n = Number(bytes || 0);
+    if (n <= 0) return '0 ك.ب';
+    if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} ك.ب`;
+    return `${(n / (1024 * 1024)).toFixed(1)} م.ب`;
+  };
+
+  const formatRemainingUntilPurge = (expiresIso) => {
+    if (!expiresIso) return { text: 'تُحذف تلقائياً بعد ٣ أيام', tone: 'ok' };
+    try {
+      const remMs = new Date(expiresIso).getTime() - Date.now();
+      if (!Number.isFinite(remMs)) return { text: 'تُحذف تلقائياً بعد ٣ أيام', tone: 'ok' };
+      if (remMs <= 0) return { text: 'مستحقة للحذف التلقائي الآن', tone: 'expired' };
+      const totalMins = Math.max(1, Math.round(remMs / 60000));
+      const days = Math.floor(totalMins / 1440);
+      const hours = Math.floor((totalMins % 1440) / 60);
+      const minutes = totalMins % 60;
+      const dur = days > 0 ? { days, hours } : (hours > 0 ? { hours, minutes } : { minutes });
+      let label = '';
+      if (typeof Intl !== 'undefined' && typeof Intl.DurationFormat === 'function') {
+        try {
+          label = new Intl.DurationFormat('ar-EG', { style: 'short' }).format(dur);
+        } catch (_) {}
+      }
+      if (!label) {
+        const parts = [];
+        if (days > 0) parts.push(`${days} يوم`);
+        if (hours > 0) parts.push(`${hours} س`);
+        if (days === 0 && minutes > 0) parts.push(`${minutes} د`);
+        label = parts.join(' و ') || 'أقل من دقيقة';
+      }
+      const tone = remMs <= 12 * 3600 * 1000 ? 'soon' : 'ok';
+      return { text: `تُحذف تلقائياً خلال ${label}`, tone };
+    } catch (_) {
+      return { text: 'تُحذف تلقائياً بعد ٣ أيام', tone: 'ok' };
+    }
+  };
+
   let state = window.createEmptySekkaState();
   let currentView = 'overview';
   let subTab = {
-    overview: 'orders',     // 'orders' | 'receipts' | 'finance'
+    overview: 'orders',     // 'orders' | 'proofs' | 'receipts' | 'finance'
     orderFilter: 'ALL',     // 'ALL' | 'ACTIVE' | 'DONE' | 'RETURNED' | 'CANCELLED'
+    proofFilter: 'ALL',     // 'ALL' | 'PICKUP' | 'DELIVERY' | 'PURGED'
     dispatch: 'all',        // 'all' | 'working' | 'at_limit' | 'available_slot'
     couriers: 'pending',    // 'pending' | 'changes' | 'approved' | 'all' | 'web' | 'support'
     partners: 'all',        // 'all' | 'restaurants' | 'supermarkets' | 'pending' | 'web'
@@ -135,6 +174,7 @@
         driverSettlements: res.driverSettlements || [],
         driverChangeRequests: res.driverChangeRequests || [],
         returnRequests: res.returnRequests || [],
+        proofRetention: res.proofRetention || empty.proofRetention,
         notifications: res.notifications || [],
         zones: res.zones || [],
         webApplications: res.webApplications || [],
@@ -437,10 +477,19 @@
           <button type="button" class="btn btn-sm btn-success" id="dv-rec-ok">اعتماد الفاتورة ✓</button>
           <button type="button" class="btn btn-sm btn-orange" id="dv-rec-flag">فرق بالمبلغ ⚠</button>
         </div>`;
+    } else if (item.kind === 'order_proof' && item.orderId && item.proofKind) {
+      actionsHtml = `
+        <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm btn-danger" id="dv-proof-delete">حذف صورة الإثبات الآن 🗑</button>
+        </div>`;
     }
+    const proofExpiryInfo = item.kind === 'order_proof' && item.expiresAt
+      ? formatRemainingUntilPurge(item.expiresAt)
+      : null;
     footer.innerHTML = `
-      <div style="display:flex;align-items:center;gap:0.5rem;">
+      <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
         ${item.status ? statusBadge(item.status) : ''}
+        ${proofExpiryInfo ? `<span class="proof-expiry-pill ${proofExpiryInfo.tone}">${esc(proofExpiryInfo.text)}</span>` : ''}
         ${item.note ? `<small style="color:#FCA5A5;">${esc(item.note)}</small>` : ''}
       </div>
       ${actionsHtml}`;
@@ -522,6 +571,35 @@
         optimisticFn: () => { item.status = 'MISMATCH_FLAGGED'; state.orderReceipts.forEach(r => { if (r.id === item.id) r.verification_status = 'MISMATCH_FLAGGED'; }); }
       });
       if (ok) renderViewerSlide();
+    });
+
+    footer.querySelector('#dv-proof-delete')?.addEventListener('click', async (e) => {
+      if (!confirm('حذف صورة الإثبات هذه نهائياً من التخزين الآن؟')) return;
+      const nowIso = new Date().toISOString();
+      const ok = await runAction('order_proof_delete', { orderId: item.orderId, kind: item.proofKind }, 'تم حذف صورة الإثبات نهائياً ✓', {
+        triggerEl: e.currentTarget,
+        optimisticFn: () => {
+          const ord = state.orders.find(x => x.id === item.orderId);
+          if (ord) {
+            if (item.proofKind === 'pickup') {
+              ord.pickup_proof_photo_path = null;
+              ord.pickup_proof_url = '';
+              ord.pickup_proof_expires_at = null;
+              ord.pickup_proof_purged_at = nowIso;
+            } else {
+              ord.delivery_proof_photo_path = null;
+              ord.delivery_proof_url = '';
+              ord.delivery_proof_expires_at = null;
+              ord.delivery_proof_purged_at = nowIso;
+            }
+          }
+        }
+      });
+      if (ok) {
+        viewerItems.splice(viewerIndex, 1);
+        if (!viewerItems.length) document.getElementById('doc-viewer-modal').close();
+        else { viewerIndex = Math.min(viewerIndex, viewerItems.length - 1); renderViewerSlide(); }
+      }
     });
   }
 
@@ -650,6 +728,7 @@
 
       <div class="subtabs-bar">
         <button type="button" class="subtab-pill ${otab === 'orders' ? 'active' : ''}" data-ovt="orders">الطلبات المباشرة <span class="subtab-count">${state.orders.length}</span></button>
+        <button type="button" class="subtab-pill ${otab === 'proofs' ? 'active' : ''}" data-ovt="proofs">صور الإثبات (٣ أيام) <span class="subtab-count">${state.orders.reduce((acc, o) => acc + (o.pickup_proof_url ? 1 : 0) + (o.delivery_proof_url ? 1 : 0), 0)}</span></button>
         <button type="button" class="subtab-pill ${otab === 'receipts' ? 'active' : ''}" data-ovt="receipts">مراجعة الفواتير <span class="subtab-count">${state.orderReceipts.length}</span></button>
         <button type="button" class="subtab-pill ${otab === 'finance' ? 'active' : ''}" data-ovt="finance">التسويات والعمولات <span class="subtab-count">${state.restaurantSettlements.length + state.driverSettlements.length}</span></button>
       </div>
@@ -677,8 +756,218 @@
 
     const subBody = root.querySelector('#overview-sub-body');
     if (otab === 'orders') renderOrdersSubTab(subBody, activeOrders.length);
+    else if (otab === 'proofs') renderProofsSubTab(subBody);
     else if (otab === 'receipts') renderReceiptsSubTab(subBody);
     else if (otab === 'finance') renderFinanceSubTab(subBody);
+  }
+
+  function renderProofsSubTab(container) {
+    const filter = subTab.proofFilter || 'ALL';
+    const pr = state.proofRetention || { retentionDays: 3, stats: null, recentRuns: [] };
+    const stats = pr.stats || {};
+    const retentionDays = Number(pr.retentionDays || stats.retention_days || 3);
+    const recentRuns = Array.isArray(pr.recentRuns) ? pr.recentRuns : [];
+
+    const proofEntries = [];
+    for (const o of state.orders) {
+      if (o.pickup_proof_url) {
+        proofEntries.push({
+          order: o,
+          kind: 'pickup',
+          label: 'إثبات استلام الطلب من المطعم',
+          url: o.pickup_proof_url,
+          uploadedAt: o.pickup_proof_uploaded_at || o.picked_up_at || o.created_at,
+          expiresAt: o.pickup_proof_expires_at,
+          purgedAt: null
+        });
+      } else if (o.pickup_proof_purged_at) {
+        proofEntries.push({
+          order: o,
+          kind: 'pickup',
+          label: 'إثبات استلام الطلب من المطعم',
+          url: '',
+          uploadedAt: o.pickup_proof_uploaded_at || o.picked_up_at || o.created_at,
+          expiresAt: null,
+          purgedAt: o.pickup_proof_purged_at
+        });
+      }
+      if (o.delivery_proof_url) {
+        proofEntries.push({
+          order: o,
+          kind: 'delivery',
+          label: 'إثبات تسليم الطلب عند العميل',
+          url: o.delivery_proof_url,
+          uploadedAt: o.delivery_proof_uploaded_at || o.delivered_at || o.created_at,
+          expiresAt: o.delivery_proof_expires_at,
+          purgedAt: null
+        });
+      } else if (o.delivery_proof_purged_at) {
+        proofEntries.push({
+          order: o,
+          kind: 'delivery',
+          label: 'إثبات تسليم الطلب عند العميل',
+          url: '',
+          uploadedAt: o.delivery_proof_uploaded_at || o.delivered_at || o.created_at,
+          expiresAt: null,
+          purgedAt: o.delivery_proof_purged_at
+        });
+      }
+    }
+
+    const activeItems = proofEntries.filter(p => Boolean(p.url));
+    const pickupCount = activeItems.filter(p => p.kind === 'pickup').length;
+    const deliveryCount = activeItems.filter(p => p.kind === 'delivery').length;
+    const purgedCount = proofEntries.filter(p => !p.url && Boolean(p.purgedAt)).length;
+
+    const filtered = proofEntries.filter(item => {
+      if (filter === 'ALL' && !item.url) return false;
+      if (filter === 'PICKUP' && (!item.url || item.kind !== 'pickup')) return false;
+      if (filter === 'DELIVERY' && (!item.url || item.kind !== 'delivery')) return false;
+      if (filter === 'PURGED' && item.url) return false;
+      if (searchText) {
+        const q = searchText.toLowerCase();
+        const o = item.order;
+        return `${o.order_reference_number || ''} ${o.order_number || ''} ${o.restaurant_name || ''} ${o.driver_name || ''} ${o.customer_name || ''}`.toLowerCase().includes(q);
+      }
+      return true;
+    });
+
+    const cronActive = stats.cron_active !== false;
+    const lastRun = recentRuns[0] || null;
+
+    container.innerHTML = `
+      <div style="display:grid;gap:0.85rem;">
+        <section class="proof-retention-banner">
+          <div class="proof-retention-meta">
+            <strong>مراجعة صور إثبات الاستلام والتسليم (للإدارة فقط — حذف تلقائي كل ${retentionDays} أيام)</strong>
+            <small>
+              الصور المرفوعة من المناديب تظهر هنا فقط للمراجعة الإدارية ولا تظهر في تطبيق المطعم.
+              • الجدولة الآلية: ${cronActive ? 'مفعّلة (فحص كل ٦ ساعات ✓)' : 'غير مفعّلة'}
+              • المخزن حالياً: <span class="num">${Number(stats.active_files_count ?? activeItems.length)}</span> صورة (${formatBytes(stats.total_size_bytes)})
+              ${Number(stats.expired_files_count || 0) > 0 ? `• بانتظار الحذف: <strong class="num" style="color:#C2410C;">${Number(stats.expired_files_count)}</strong>` : ''}
+            </small>
+            ${lastRun ? `<small>آخر تنظيف تلقائي/يدوي: ${fmtTime(lastRun.executed_at)} — ${esc(lastRun.details_ar || '')}</small>` : ''}
+          </div>
+          <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-orange" id="proofs-cleanup-now-btn">حذف الصور المنتهية (+${retentionDays} أيام) الآن</button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2>معرض صور الإثبات (${filtered.length})</h2>
+            <div class="subtabs-bar">
+              <button type="button" class="subtab-pill ${filter === 'ALL' ? 'active' : ''}" data-pf="ALL">النشطة <span class="subtab-count">${activeItems.length}</span></button>
+              <button type="button" class="subtab-pill ${filter === 'PICKUP' ? 'active' : ''}" data-pf="PICKUP">الاستلام من المطعم <span class="subtab-count">${pickupCount}</span></button>
+              <button type="button" class="subtab-pill ${filter === 'DELIVERY' ? 'active' : ''}" data-pf="DELIVERY">التسليم للعميل <span class="subtab-count">${deliveryCount}</span></button>
+              <button type="button" class="subtab-pill ${filter === 'PURGED' ? 'active' : ''}" data-pf="PURGED">المحذوفة تلقائياً <span class="subtab-count">${purgedCount}</span></button>
+            </div>
+          </div>
+          ${filtered.length === 0
+            ? `<div class="empty-card">
+                <strong>${filter === 'PURGED' ? 'لا توجد صور محذوفة بعد' : 'لا توجد صور إثبات نشطة حالياً'}</strong>
+                <small>فور تصوير المندوب لاستلام الطلب من المطعم أو تسليمه للعميل، ستظهر الصور هنا فوراً للمراجعة وتُحذف تلقائياً بعد مرور ${retentionDays} أيام.</small>
+              </div>`
+            : `<div class="entity-grid">${filtered.map(item => {
+                const o = item.order;
+                const shortNum = o.order_number ? `#${o.order_number}` : `#${o.id.slice(0, 6)}`;
+                const exp = item.url ? formatRemainingUntilPurge(item.expiresAt) : { text: `تم حذف الصورة ${fmtTime(item.purgedAt)}`, tone: 'purged' };
+                return `
+                  <article class="entity-card">
+                    <div class="entity-head">
+                      <div class="entity-title-row">
+                        ${restLogoHtml(o.restaurant_logo_url, o.restaurant_name)}
+                        <div class="entity-meta">
+                          <strong>${esc(item.label)}</strong>
+                          <small>طلب ${esc(shortNum)} ${o.order_reference_number ? `• ${esc(o.order_reference_number)}` : ''} • ${fmtTime(item.uploadedAt)}</small>
+                        </div>
+                      </div>
+                      <span class="badge ${item.kind === 'pickup' ? 'badge-blue' : 'badge-green'}">${item.kind === 'pickup' ? 'استلام' : 'تسليم'}</span>
+                    </div>
+                    ${item.url ? `
+                      <div class="proof-thumb-tile clickable" data-proof-open="${esc(o.id)}::${item.kind}">
+                        <div class="proof-thumb-media">
+                          <img src="${esc(item.url)}" alt="${esc(item.label)}" loading="lazy">
+                        </div>
+                        <div class="proof-thumb-body">
+                          <span class="proof-expiry-pill ${exp.tone}">${esc(exp.text)}</span>
+                        </div>
+                      </div>` : `
+                      <div class="proof-purged-box">
+                        <strong>تم حذف صورة الإثبات من التخزين</strong>
+                        <span>${esc(exp.text)} التزاماً بسياسة الاحتفاظ (${retentionDays} أيام)</span>
+                      </div>`}
+                    <div class="entity-info-chips">
+                      <span class="info-chip">المطعم: ${esc(o.restaurant_name || '—')}</span>
+                      <span class="info-chip">المندوب: ${esc(o.driver_name || '—')}</span>
+                      <span class="info-chip">العميل: ${esc(o.customer_name || '—')}</span>
+                    </div>
+                    <div class="entity-actions">
+                      ${item.url ? `<button type="button" class="btn btn-sm btn-primary" data-proof-open="${esc(o.id)}::${item.kind}">تكبير للمراجعة</button>` : ''}
+                      <button type="button" class="btn btn-sm btn-outline" data-proof-order="${esc(o.id)}">تفاصيل الطلب</button>
+                      ${item.url ? `<button type="button" class="btn btn-sm btn-danger" data-proof-del="${esc(o.id)}::${item.kind}">حذف الآن</button>` : ''}
+                    </div>
+                  </article>`;
+              }).join('')}</div>`}
+        </section>
+
+        ${recentRuns.length ? `
+          <section class="panel">
+            <div class="panel-head"><h3>سجل عمليات الحذف التلقائي واليدوي لصور الإثبات (${recentRuns.length})</h3></div>
+            <div style="display:grid;gap:0.4rem;">
+              ${recentRuns.slice(0, 8).map(r => `
+                <div class="cleanup-run-row">
+                  <div>
+                    <strong>${r.trigger_source === 'admin_manual' ? 'تنظيف يدوي من الإدارة' : 'حذف تلقائي مجدول (كل ٦ ساعات)'}</strong>
+                    <span class="badge ${r.status === 'SUCCESS' ? 'badge-green' : r.status === 'PARTIAL' ? 'badge-orange' : 'badge-red'}" style="margin-inline-start:0.35rem;">${r.status === 'SUCCESS' ? 'ناجح ✓' : r.status === 'PARTIAL' ? 'جزئي' : 'فشل'}</span>
+                    <div style="font-size:0.74rem;color:var(--text-muted);">${esc(r.details_ar || '')} ${r.freed_bytes ? `• تم توفير ${formatBytes(r.freed_bytes)}` : ''}</div>
+                  </div>
+                  <small style="color:var(--text-muted);">${fmtTime(r.executed_at)}</small>
+                </div>`).join('')}
+            </div>
+          </section>` : ''}
+      </div>`;
+
+    container.querySelectorAll('[data-pf]').forEach(b => b.addEventListener('click', () => {
+      subTab.proofFilter = b.dataset.pf;
+      renderProofsSubTab(container);
+    }));
+    container.querySelectorAll('[data-proof-open]').forEach(el => el.addEventListener('click', () => {
+      const [oid, kind] = el.dataset.proofOpen.split('::');
+      openOrderProofViewer(oid, kind);
+    }));
+    container.querySelectorAll('[data-proof-order]').forEach(btn => btn.addEventListener('click', () => {
+      openOrderModal(btn.dataset.proofOrder);
+    }));
+    container.querySelectorAll('[data-proof-del]').forEach(btn => btn.addEventListener('click', async () => {
+      if (!confirm('حذف صورة الإثبات هذه نهائياً من التخزين الآن؟')) return;
+      const [orderId, kind] = btn.dataset.proofDel.split('::');
+      const nowIso = new Date().toISOString();
+      await runAction('order_proof_delete', { orderId, kind }, 'تم حذف صورة الإثبات نهائياً ✓', {
+        triggerEl: btn,
+        optimisticFn: () => {
+          const ord = state.orders.find(x => x.id === orderId);
+          if (ord) {
+            if (kind === 'pickup') {
+              ord.pickup_proof_photo_path = null;
+              ord.pickup_proof_url = '';
+              ord.pickup_proof_expires_at = null;
+              ord.pickup_proof_purged_at = nowIso;
+            } else {
+              ord.delivery_proof_photo_path = null;
+              ord.delivery_proof_url = '';
+              ord.delivery_proof_expires_at = null;
+              ord.delivery_proof_purged_at = nowIso;
+            }
+          }
+        }
+      });
+    }));
+    container.querySelector('#proofs-cleanup-now-btn')?.addEventListener('click', async (e) => {
+      await runAction('proofs_cleanup_now', { retentionDays }, 'تم فحص وحذف صور الإثبات المنتهية (+٣ أيام) ✓', {
+        triggerEl: e.currentTarget
+      });
+    });
   }
 
   function renderOrdersSubTab(container, activeCount) {
@@ -906,6 +1195,11 @@
               <span class="return-code-digits num" dir="ltr">${esc(rr.return_code_plain || '----')}</span>
             </div>
           </div>` : ''}
+        ${(o.pickup_proof_purged_at && !o.pickup_proof_url) || (o.delivery_proof_purged_at && !o.delivery_proof_url) ? `
+          <div class="entity-info-chips">
+            ${o.pickup_proof_purged_at && !o.pickup_proof_url ? `<span class="proof-expiry-pill purged">حُذفت صورة الاستلام تلقائياً (٣ أيام)</span>` : ''}
+            ${o.delivery_proof_purged_at && !o.delivery_proof_url ? `<span class="proof-expiry-pill purged">حُذفت صورة التسليم تلقائياً (٣ أيام)</span>` : ''}
+          </div>` : ''}
         <div class="entity-actions">
           <button type="button" class="btn btn-sm btn-primary" data-open-order="${esc(o.id)}">تحكم بالطلب</button>
           ${o.pickup_proof_url ? `<button type="button" class="btn btn-sm btn-outline" data-view-proof="${esc(o.id)}::pickup">صورة الاستلام</button>` : ''}
@@ -922,14 +1216,16 @@
     const slides = [];
     if (o.pickup_proof_url) {
       slides.push({
-        id: null, kind: 'plain', url: o.pickup_proof_url,
+        id: null, kind: 'order_proof', orderId: o.id, proofKind: 'pickup', url: o.pickup_proof_url,
+        expiresAt: o.pickup_proof_expires_at || null,
         label: `صورة إثبات الاستلام من المطعم — طلب #${o.order_number || o.id.slice(0, 6)}`,
         ownerName: `${o.restaurant_name} • المندوب: ${o.driver_name || '—'}`, status: 'APPROVED'
       });
     }
     if (o.delivery_proof_url) {
       slides.push({
-        id: null, kind: 'plain', url: o.delivery_proof_url,
+        id: null, kind: 'order_proof', orderId: o.id, proofKind: 'delivery', url: o.delivery_proof_url,
+        expiresAt: o.delivery_proof_expires_at || null,
         label: `صورة إثبات التسليم عند العميل — طلب #${o.order_number || o.id.slice(0, 6)}`,
         ownerName: `${o.customer_name || 'عميل'} • المندوب: ${o.driver_name || '—'}`, status: 'APPROVED'
       });
@@ -944,7 +1240,7 @@
     if (!slides.length) return;
     let startIdx = 0;
     if (focusKind === 'delivery') {
-      const idx = slides.findIndex(s => s.label.includes('التسليم'));
+      const idx = slides.findIndex(s => s.proofKind === 'delivery');
       if (idx >= 0) startIdx = idx;
     } else if (focusKind === 'receipt') {
       const idx = slides.findIndex(s => s.label.includes('فاتورة'));
@@ -976,6 +1272,9 @@
     const approvedDrivers = state.drivers.filter(d => d.account_status === 'approved');
     const nextStatuses = window.SEKKA_NEXT_ORDER_STATUS[o.status] || [];
     const rr = o.return_request;
+    const pickupExp = o.pickup_proof_url ? formatRemainingUntilPurge(o.pickup_proof_expires_at) : null;
+    const deliveryExp = o.delivery_proof_url ? formatRemainingUntilPurge(o.delivery_proof_expires_at) : null;
+    const hasAnyProofInfo = Boolean(o.pickup_proof_url || o.delivery_proof_url || o.pickup_proof_purged_at || o.delivery_proof_purged_at || o.receipt_url);
     document.getElementById('dm-title').textContent = `إدارة طلب #${o.order_number || o.id.slice(0, 6)} ${o.order_reference_number ? '(' + o.order_reference_number + ')' : ''}`;
     document.getElementById('dm-body').innerHTML = `
       <div class="kv-grid">
@@ -992,13 +1291,42 @@
           <div><strong>استرجاع للفرع</strong> ${statusBadge(rr.status)}<div style="font-size:0.78rem;">${esc(rr.reason_ar || '')}</div></div>
           <div><div style="font-size:0.7rem;color:var(--text-muted);">كود الاسترجاع</div><span class="return-code-digits num" dir="ltr">${esc(rr.return_code_plain || '----')}</span></div>
         </div>` : ''}
-      ${(o.pickup_proof_url || o.delivery_proof_url || o.receipt_url) ? `
+      ${hasAnyProofInfo ? `
         <div class="field">
-          <label>صور الإثبات والفاتورة (اضغط للتكبير والتدوير):</label>
-          <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
-            ${o.pickup_proof_url ? `<button type="button" class="btn btn-sm btn-outline" id="om-proof-pickup">صورة الاستلام من المطعم</button>` : ''}
-            ${o.delivery_proof_url ? `<button type="button" class="btn btn-sm btn-success" id="om-proof-delivery">صورة إثبات التسليم عند العميل</button>` : ''}
-            ${o.receipt_url ? `<button type="button" class="btn btn-sm btn-outline" id="om-proof-receipt">فاتورة الطلب</button>` : ''}
+          <label>صور الإثبات والفاتورة — للإدارة فقط (حذف تلقائي لصور التوصيل بعد ٣ أيام):</label>
+          <div class="proof-thumb-pair">
+            ${o.pickup_proof_url ? `
+              <div class="proof-thumb-tile clickable" id="om-proof-pickup">
+                <div class="proof-thumb-media"><img src="${esc(o.pickup_proof_url)}" alt="صورة الاستلام من المطعم" loading="lazy"></div>
+                <div class="proof-thumb-body">
+                  <strong>صورة الاستلام من المطعم</strong>
+                  <span class="proof-expiry-pill ${pickupExp.tone}">${esc(pickupExp.text)}</span>
+                </div>
+              </div>` : (o.pickup_proof_purged_at ? `
+              <div class="proof-purged-box">
+                <strong>صورة الاستلام من المطعم</strong>
+                <span>تم حذفها تلقائياً ${fmtTime(o.pickup_proof_purged_at)} بعد مرور ٣ أيام</span>
+              </div>` : '')}
+            ${o.delivery_proof_url ? `
+              <div class="proof-thumb-tile clickable" id="om-proof-delivery">
+                <div class="proof-thumb-media"><img src="${esc(o.delivery_proof_url)}" alt="صورة إثبات التسليم عند العميل" loading="lazy"></div>
+                <div class="proof-thumb-body">
+                  <strong>صورة إثبات التسليم عند العميل</strong>
+                  <span class="proof-expiry-pill ${deliveryExp.tone}">${esc(deliveryExp.text)}</span>
+                </div>
+              </div>` : (o.delivery_proof_purged_at ? `
+              <div class="proof-purged-box">
+                <strong>صورة إثبات التسليم عند العميل</strong>
+                <span>تم حذفها تلقائياً ${fmtTime(o.delivery_proof_purged_at)} بعد مرور ٣ أيام</span>
+              </div>` : '')}
+            ${o.receipt_url ? `
+              <div class="proof-thumb-tile clickable" id="om-proof-receipt">
+                <div class="proof-thumb-media"><img src="${esc(o.receipt_url)}" alt="فاتورة الطلب" loading="lazy"></div>
+                <div class="proof-thumb-body">
+                  <strong>فاتورة الطلب من المطعم</strong>
+                  <span class="proof-expiry-pill ok">اضغط للتكبير والمراجعة</span>
+                </div>
+              </div>` : ''}
           </div>
         </div>` : ''}
       <div class="field">
@@ -2604,6 +2932,7 @@
             <div class="entity-card"><strong>طلبات الموقع المرفوضة</strong><small>يحذف طلبات الانضمام المرفوضة الواردة من الموقع العام.</small><button type="button" class="btn btn-sm btn-danger" data-clean="rejected_web_apps">حذف المرفوضة</button></div>
             <div class="entity-card"><strong>كل طلبات الموقع العام</strong><small>تصفير كامل لقائمة طلبات الموقع العام.</small><button type="button" class="btn btn-sm btn-danger" data-clean="all_web_apps">تصفير طلبات الموقع</button></div>
             <div class="entity-card"><strong>تذاكر الدعم المغلقة</strong><small>حذف تذاكر الدعم الفني المحلولة والمغلقة.</small><button type="button" class="btn btn-sm btn-danger" data-clean="closed_tickets">حذف المغلقة</button></div>
+            <div class="entity-card"><strong>صور إثبات التوصيل المنتهية (+٣ أيام)</strong><small>حذف صور إثبات الاستلام والتسليم الأقدم من ٣ أيام فوراً من التخزين (تُحذف تلقائياً كل ٦ ساعات).</small><button type="button" class="btn btn-sm btn-orange" data-clean="expired_delivery_proofs">تنظيف الصور المنتهية</button></div>
             <div class="entity-card"><strong>حذف جميع مناطق التشغيل</strong><small>إزالة كافة الزونات المرسومة للبدء من جديد.</small><button type="button" class="btn btn-sm btn-danger" data-clean="all_zones">حذف كل المناطق</button></div>
           </div>
         </div>`;
