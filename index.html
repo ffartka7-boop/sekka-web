@@ -435,27 +435,17 @@
         </div>
 
         <div class="field">
-          <span class="field-label">إرفاق صور المستندات الرسمية والواجهة (مطلوب للمراجعة)</span>
+          <span class="field-label">إرفاق المستندات المطلوبة فقط (بطاقة صاحب المطعم + السجل التجاري)</span>
           <div class="upload-grid" id="partner-upload-grid">
+            <label class="upload-slot" data-slot="owner_national_id">
+              <input type="file" accept="image/*,.pdf" data-doc-key="owner_national_id" required>
+              <div class="upload-thumb" data-thumb="owner_national_id">اضغط لرفع صورة</div>
+              <span class="upload-slot-title">بطاقة صاحب المطعم أو المسؤول *</span>
+            </label>
             <label class="upload-slot" data-slot="commercial_register">
               <input type="file" accept="image/*,.pdf" data-doc-key="commercial_register" required>
               <div class="upload-thumb" data-thumb="commercial_register">اضغط لرفع صورة</div>
-              <span class="upload-slot-title">السجل التجاري *</span>
-            </label>
-            <label class="upload-slot" data-slot="tax_card">
-              <input type="file" accept="image/*,.pdf" data-doc-key="tax_card" required>
-              <div class="upload-thumb" data-thumb="tax_card">اضغط لرفع صورة</div>
-              <span class="upload-slot-title">البطاقة الضريبية *</span>
-            </label>
-            <label class="upload-slot" data-slot="activity_license">
-              <input type="file" accept="image/*,.pdf" data-doc-key="activity_license" required>
-              <div class="upload-thumb" data-thumb="activity_license">اضغط لرفع صورة</div>
-              <span class="upload-slot-title">رخصة النشاط *</span>
-            </label>
-            <label class="upload-slot" data-slot="storefront_photo">
-              <input type="file" accept="image/*" data-doc-key="storefront_photo" required>
-              <div class="upload-thumb" data-thumb="storefront_photo">اضغط لرفع صورة</div>
-              <span class="upload-slot-title">صورة الواجهة / الشعار *</span>
+              <span class="upload-slot-title">صورة السجل التجاري *</span>
             </label>
           </div>
         </div>

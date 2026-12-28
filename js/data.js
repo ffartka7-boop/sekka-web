@@ -53,8 +53,10 @@ window.SEKKA_DRIVER_DOC_LABELS = {
 };
 
 window.SEKKA_PARTNER_DOC_LABELS = {
-  COMMERCIAL_REGISTRATION: 'السجل التجاري',
-  commercial_register:     'السجل التجاري',
+  OWNER_NATIONAL_ID:       'بطاقة صاحب المطعم أو المسؤول',
+  owner_national_id:       'بطاقة صاحب المطعم أو المسؤول',
+  COMMERCIAL_REGISTRATION: 'صورة السجل التجاري',
+  commercial_register:     'صورة السجل التجاري',
   TAX_CARD:                'البطاقة الضريبية',
   tax_card:                'البطاقة الضريبية',
   RESTAURANT_LICENSE:      'رخصة تشغيل المطعم',

@@ -1817,20 +1817,30 @@
 
   function renderSupportTicketCardHtml(t) {
     const msgs = t.messages || [];
+    const isRestaurant = t.participant_type === 'restaurant' || (!t.driver_id && !!t.restaurant_id);
+    const participantLabel = isRestaurant
+      ? `المطعم: ${esc(t.restaurant_name || t.participant_name || 'مطعم')}`
+      : `المندوب: ${esc(t.driver_name || t.participant_name || 'مندوب')}`;
+    const roleBadge = isRestaurant
+      ? `<span class="badge badge-purple" style="margin-inline-start:6px;">مطعم</span>`
+      : `<span class="badge badge-orange" style="margin-inline-start:6px;">مندوب</span>`;
     return `
       <article class="entity-card">
         <div class="entity-head">
-          <div class="entity-meta">
-            <strong>${esc(t.subject || 'تذكرة دعم فني')}</strong>
-            <small>المندوب: ${esc(t.driver_name)} • ${fmtTime(t.updated_at)}</small>
+          <div class="entity-title-row">
+            ${isRestaurant ? restLogoHtml(t.restaurant_logo_url, t.restaurant_name || 'مطعم') : ''}
+            <div class="entity-meta">
+              <strong>${esc(t.subject || (isRestaurant ? 'دعم فني للمطعم' : 'تذكرة دعم فني'))}${roleBadge}</strong>
+              <small>${participantLabel} • ${fmtTime(t.updated_at)}</small>
+            </div>
           </div>
           <span class="badge ${t.status === 'resolved' || t.status === 'closed' ? 'badge-green' : 'badge-orange'}">${esc(t.status)}</span>
         </div>
         <div class="chat-box">
-          ${msgs.map(m => `<div class="chat-bubble ${m.sender_role === 'driver' ? 'driver' : 'support'}">${esc(m.message_text)}</div>`).join('')}
+          ${msgs.map(m => `<div class="chat-bubble ${(m.sender_role === 'driver' || m.sender_role === 'restaurant') ? 'driver' : 'support'}">${esc(m.message_text)}</div>`).join('')}
         </div>
         <form class="ticket-reply-form" data-tid="${esc(t.id)}" style="display:flex;gap:0.4rem;">
-          <input class="input" required placeholder="اكتب ردك للمندوب هنا...">
+          <input class="input" required placeholder="${isRestaurant ? 'اكتب ردك للمطعم هنا...' : 'اكتب ردك للمندوب هنا...'}">
           <button type="submit" class="btn btn-sm btn-primary">إرسال</button>
         </form>
         <div class="entity-actions">
@@ -1848,11 +1858,11 @@
       const text = inp.value.trim();
       if (!text) return;
       const tid = f.dataset.tid;
-      await runAction('support_reply', { ticketId: tid, message_text: text }, 'تم إرسال الرد للمندوب ✓', {
+      await runAction('support_reply', { ticketId: tid, message_text: text }, 'تم إرسال الرد فوراً ✓', {
         triggerEl: btn,
         optimisticFn: () => {
           const t = state.supportTickets.find(x => x.id === tid);
-          if (t) { t.messages = t.messages || []; t.messages.push({ sender_role: 'support', message_text: text, created_at: new Date().toISOString() }); }
+          if (t) { t.messages = t.messages || []; t.messages.push({ sender_role: 'admin', message_text: text, created_at: new Date().toISOString() }); }
         }
       });
     }));
@@ -1881,6 +1891,8 @@
     const isMarket = (r) => /ماركت|سوبر|بقالة|market/i.test(String(r.category_ar || ''));
     const webPartnerApps = state.webApplications.filter(a => a.applicant_type !== 'driver');
     const pendingCount = state.restaurants.filter(r => r.verification_status === 'PENDING_REVIEW').length;
+    const restaurantTickets = state.supportTickets.filter(t => t.participant_type === 'restaurant' || (!t.driver_id && !!t.restaurant_id));
+    const openRestTickets = restaurantTickets.filter(t => t.status !== 'closed' && t.status !== 'resolved').length;
 
     const list = state.restaurants.filter(r => {
       if (tab === 'restaurants' && isMarket(r)) return false;
@@ -1899,6 +1911,7 @@
         <button type="button" class="subtab-pill ${tab === 'restaurants' ? 'active' : ''}" data-pt="restaurants">مطاعم</button>
         <button type="button" class="subtab-pill ${tab === 'supermarkets' ? 'active' : ''}" data-pt="supermarkets">سوبر ماركت</button>
         <button type="button" class="subtab-pill ${tab === 'pending' ? 'active' : ''}" data-pt="pending">بانتظار المراجعة <span class="subtab-count">${pendingCount}</span></button>
+        <button type="button" class="subtab-pill ${tab === 'support' ? 'active' : ''}" data-pt="support">دعم المطاعم <span class="subtab-count">${openRestTickets}</span></button>
         <button type="button" class="subtab-pill ${tab === 'web' ? 'active' : ''}" data-pt="web">طلبات الموقع <span class="subtab-count">${webPartnerApps.length}</span></button>
       </div>
       <input type="search" class="input" id="partners-mobile-search" value="${esc(searchText)}" placeholder="ابحث باسم المطعم أو السوبر ماركت أو الهاتف...">
@@ -1906,6 +1919,10 @@
         ? (webPartnerApps.length === 0
             ? `<div class="empty-card"><strong>لا توجد طلبات انضمام شركاء من الموقع حالياً</strong></div>`
             : `<div class="entity-grid">${webPartnerApps.map(renderWebAppCardHtml).join('')}</div>`)
+        : tab === 'support'
+        ? (restaurantTickets.length === 0
+            ? `<div class="empty-card"><strong>لا توجد محادثات دعم من المطاعم حالياً</strong><small>أي مطعم يراسل الدعم الفني من تطبيق سِكّة فود ستظهر محادثته هنا للرد الفوري.</small></div>`
+            : `<div class="entity-grid">${restaurantTickets.map(renderSupportTicketCardHtml).join('')}</div>`)
         : (list.length === 0
             ? `<div class="empty-card"><strong>لا يوجد شركاء مسجّلون في هذا القسم بعد</strong><small>أي مطعم أو سوبر ماركت يسجّل من تطبيق سِكّة مطاعم سيظهر هنا فوراً بكامل أوراقه وفروعه.</small></div>`
             : `<div class="entity-grid">${list.map(renderPartnerCardHtml).join('')}</div>`)}`;
@@ -1977,6 +1994,7 @@
     }));
 
     bindWebAppEvents(root);
+    bindSupportTicketEvents(root);
   }
 
   function renderPartnerCardHtml(r) {
