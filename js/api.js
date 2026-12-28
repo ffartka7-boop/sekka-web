@@ -85,10 +85,30 @@ window.SekkaApi = (() => {
     };
   }
 
+  async function uploadSupportAudio(ticketId, blob, mimeType = 'audio/webm', durationSec = 0) {
+    const cleanMime = String(mimeType || blob?.type || 'audio/webm').split(';')[0].trim().toLowerCase();
+    const meta = await adminCall('support_audio_upload_url', {
+      ticketId,
+      mimeType: cleanMime
+    });
+    const upRes = await fetch(meta.signedUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': meta.mimeType || cleanMime },
+      body: blob
+    });
+    if (!upRes.ok) throw new Error('AUDIO_UPLOAD_FAILED');
+    return {
+      path: meta.path,
+      mimeType: meta.mimeType || cleanMime,
+      durationSec: Math.max(0, Number(durationSec) || 0)
+    };
+  }
+
   return {
     publicCall,
     adminCall,
     syncCurrentUserRole,
-    uploadAppReleaseFile
+    uploadAppReleaseFile,
+    uploadSupportAudio
   };
 })();

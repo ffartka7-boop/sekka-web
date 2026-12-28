@@ -18,8 +18,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles/tokens.css?v=20261228a">
-  <link rel="stylesheet" href="styles/main.css?v=20261228a">
+  <link rel="stylesheet" href="styles/tokens.css?v=20261228d">
+  <link rel="stylesheet" href="styles/main.css?v=20261228d">
 </head>
 <body>
   <!-- Dynamic Announcement Bar (controlled by Owner CMS) -->
@@ -141,7 +141,16 @@
           <div class="hero-ctas">
             <button type="button" class="btn btn-primary" id="hero-partner-cta">سجّل مطعمك أو السوبر ماركت</button>
             <button type="button" class="btn btn-orange" id="hero-driver-cta">انضم كمندوب توصيل</button>
-            <a href="#downloads" class="btn btn-outline">تحميل التطبيقات</a>
+          </div>
+          <div class="hero-glow-downloads" id="hero-glow-downloads">
+            <a href="https://drive.usercontent.google.com/download?id=1KAy6pj2UQEauLTbhll3Al9bZe9jZt6Y4&export=download&confirm=t" class="glow-dl-btn purple" data-apk-trigger="partnerApp" target="_blank" rel="noopener">
+              <span class="glow-dl-icon" aria-hidden="true">⬇</span>
+              <span class="glow-dl-copy"><strong>تحميل تطبيق سِكّة فود</strong><small id="hero-food-ver">للمطاعم والسوبر ماركت • مباشر</small></span>
+            </a>
+            <a href="https://drive.usercontent.google.com/download?id=1QRIJ1Kma85k0RaKQduaXroWRJBr5GOo9&export=download&confirm=t" class="glow-dl-btn orange" data-apk-trigger="deliveryApp" target="_blank" rel="noopener">
+              <span class="glow-dl-icon" aria-hidden="true">⬇</span>
+              <span class="glow-dl-copy"><strong>تحميل تطبيق سِكّة توصيل</strong><small id="hero-drv-ver">للمناديب • تحميل وتثبيت فوري</small></span>
+            </a>
           </div>
           <div class="hero-metrics">
             <div class="hero-metric">
@@ -154,7 +163,7 @@
             </div>
             <div class="hero-metric">
               <strong class="num" id="pub-stat-zones">0</strong>
-              <span data-i18n="metricZones">مناطق تشغيل نشطة</span>
+              <span data-i18n="metricZones">مدن ومناطق نشطة</span>
             </div>
           </div>
         </div>
@@ -546,12 +555,53 @@
     </form>
   </dialog>
 
+  <!-- Android Direct Install Permission Guide Dialog -->
+  <dialog id="install-guide-modal" aria-labelledby="ig-title" closedby="any">
+    <div class="dialog-head">
+      <h1 id="ig-title">تم بدء تحميل التطبيق على هاتفك</h1>
+      <form method="dialog"><button class="icon-btn" value="close" aria-label="إغلاق">✕</button></form>
+    </div>
+    <div class="dialog-body" style="display:grid;gap:0.75rem;">
+      <p style="margin:0;font-size:0.94rem;">جاري تنزيل <strong id="ig-app-name" style="color:var(--primary);">تطبيق سِكّة</strong> مباشرة على جهازك الآن. للتثبيت الفوري بعد اكتمال التنزيل اتبع ٣ خطوات سريعة:</p>
+      <div class="install-steps-list">
+        <div class="install-step-item">
+          <span class="install-step-num">١</span>
+          <div><strong>افتح الملف بعد اكتمال التحميل</strong><small>اضغط على إشعار اكتمال التنزيل في أعلى الهاتف أو من مجلد «التنزيلات».</small></div>
+        </div>
+        <div class="install-step-item">
+          <span class="install-step-num">٢</span>
+          <div><strong>اسمح بالتثبيت من هذا المتصفح</strong><small>إذا ظهرت رسالة أمان من الهاتف، اضغط «الإعدادات» ثم فعّل <b>«السماح بتثبيت التطبيقات من هذا المصدر»</b> ثم ارجع.</small></div>
+        </div>
+        <div class="install-step-item">
+          <span class="install-step-num">٣</span>
+          <div><strong>اضغط «تثبيت» ثم «فتح»</strong><small>خلال ثوانٍ سيظهر التطبيق على شاشة هاتفك وجاهز للاستخدام فوراً.</small></div>
+        </div>
+      </div>
+      <div style="display:flex;gap:0.55rem;flex-wrap:wrap;justify-content:center;">
+        <a id="ig-direct-retry" href="#" target="_blank" rel="noopener" class="btn btn-primary btn-sm">إعادة بدء التنزيل المباشر</a>
+        <a id="ig-backup-link" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm">رابط بديل للتحميل</a>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Mobile Sticky Radiant App Download Bar -->
+  <div class="mobile-sticky-downloads" aria-label="تحميل تطبيقات سِكّة السريع">
+    <a href="https://drive.usercontent.google.com/download?id=1KAy6pj2UQEauLTbhll3Al9bZe9jZt6Y4&export=download&confirm=t" class="glow-dl-btn purple" data-apk-trigger="partnerApp" target="_blank" rel="noopener">
+      <span class="glow-dl-icon" aria-hidden="true">⬇</span>
+      <span class="glow-dl-copy"><strong>سِكّة فود</strong></span>
+    </a>
+    <a href="https://drive.usercontent.google.com/download?id=1QRIJ1Kma85k0RaKQduaXroWRJBr5GOo9&export=download&confirm=t" class="glow-dl-btn orange" data-apk-trigger="deliveryApp" target="_blank" rel="noopener">
+      <span class="glow-dl-icon" aria-hidden="true">⬇</span>
+      <span class="glow-dl-copy"><strong>سِكّة توصيل</strong></span>
+    </a>
+  </div>
+
   <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="js/data.js?v=20261228a"></script>
-  <script src="js/auth.js?v=20261228a"></script>
-  <script src="js/api.js?v=20261228a"></script>
-  <script src="js/map-zones.js?v=20261228a"></script>
-  <script src="js/site.js?v=20261228a"></script>
+  <script src="js/data.js?v=20261228d"></script>
+  <script src="js/auth.js?v=20261228d"></script>
+  <script src="js/api.js?v=20261228d"></script>
+  <script src="js/map-zones.js?v=20261228d"></script>
+  <script src="js/site.js?v=20261228d"></script>
 </body>
 </html>

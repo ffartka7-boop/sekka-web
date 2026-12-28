@@ -1151,3 +1151,143 @@ body.drawer-open .site-drawer {
   }
 }
 
+
+/* ============================================================================
+   RADIANT GLOWING APP DOWNLOAD BUTTONS, MOBILE STICKY BAR & INSTALL GUIDE
+   ============================================================================ */
+@keyframes sekkaGlowPurple {
+  0%, 100% { box-shadow: 0 8px 26px rgba(103, 59, 145, 0.48), 0 0 0 0 rgba(168, 85, 247, 0.55); }
+  50%      { box-shadow: 0 12px 34px rgba(147, 51, 234, 0.72), 0 0 0 9px rgba(168, 85, 247, 0); }
+}
+@keyframes sekkaGlowOrange {
+  0%, 100% { box-shadow: 0 8px 26px rgba(244, 122, 38, 0.5), 0 0 0 0 rgba(251, 146, 60, 0.6); }
+  50%      { box-shadow: 0 12px 34px rgba(234, 88, 12, 0.78), 0 0 0 9px rgba(251, 146, 60, 0); }
+}
+@keyframes sekkaShimmer {
+  0%   { transform: translateX(120%); }
+  100% { transform: translateX(-120%); }
+}
+
+.hero-glow-downloads {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-block-start: 0.35rem;
+}
+.glow-dl-btn {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.85rem 1rem;
+  border-radius: 16px;
+  color: #fff !important;
+  text-decoration: none;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  transition: transform 0.18s ease, filter 0.18s ease;
+}
+.glow-dl-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 20%, rgba(255, 255, 255, 0.34) 50%, transparent 80%);
+  animation: sekkaShimmer 3.2s infinite ease-in-out;
+  pointer-events: none;
+}
+.glow-dl-btn:hover { transform: translateY(-2px) scale(1.015); filter: brightness(1.08); }
+.glow-dl-btn.purple {
+  background: linear-gradient(135deg, #673B91 0%, #9333EA 60%, #7E22CE 100%);
+  animation: sekkaGlowPurple 2.4s infinite;
+}
+.glow-dl-btn.orange {
+  background: linear-gradient(135deg, #F97316 0%, #EA580C 60%, #DC2626 100%);
+  animation: sekkaGlowOrange 2.4s infinite 0.5s;
+}
+.glow-dl-btn.wide {
+  inline-size: 100%;
+  justify-content: center;
+  padding: 0.95rem 1.25rem;
+  font-size: 1rem;
+  font-weight: 800;
+}
+.glow-dl-icon {
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.22);
+  display: grid;
+  place-items: center;
+  font-size: 1.25rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+.glow-dl-copy {
+  display: grid;
+  line-height: 1.28;
+  min-inline-size: 0;
+}
+.glow-dl-copy strong { font-size: 0.95rem; font-weight: 800; }
+.glow-dl-copy small { font-size: 0.74rem; opacity: 0.94; font-weight: 600; }
+
+/* Mobile Sticky Radiant Download Bar */
+.mobile-sticky-downloads {
+  display: none;
+}
+@media (max-width: 720px) {
+  .hero-glow-downloads { grid-template-columns: 1fr; }
+  .mobile-sticky-downloads {
+    position: fixed;
+    inset-block-end: 0;
+    inset-inline: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.45rem;
+    padding: 0.5rem 0.65rem calc(0.55rem + env(safe-area-inset-bottom, 0px));
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.14);
+    z-index: 45;
+  }
+  .mobile-sticky-downloads .glow-dl-btn {
+    padding: 0.6rem 0.65rem;
+    border-radius: 12px;
+    gap: 0.42rem;
+    justify-content: center;
+  }
+  .mobile-sticky-downloads .glow-dl-icon { inline-size: 28px; block-size: 28px; font-size: 0.95rem; }
+  .mobile-sticky-downloads .glow-dl-copy strong { font-size: 0.78rem; }
+  .mobile-sticky-downloads .glow-dl-copy small { display: none; }
+  .site-footer { padding-block-end: 5.5rem; }
+}
+
+/* Install Permission Guide Modal */
+.install-steps-list {
+  display: grid;
+  gap: 0.65rem;
+  margin-block: 0.5rem;
+}
+.install-step-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.72rem 0.85rem;
+  border-radius: 14px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+.install-step-num {
+  inline-size: 30px;
+  block-size: 30px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #673B91, #F47A26);
+  color: #fff;
+  font-weight: 800;
+  font-size: 0.88rem;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.install-step-item strong { display: block; font-size: 0.9rem; margin-bottom: 0.15rem; }
+.install-step-item small { color: var(--text-muted); font-size: 0.8rem; line-height: 1.5; }

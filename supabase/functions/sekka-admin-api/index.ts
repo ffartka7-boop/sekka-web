@@ -270,7 +270,7 @@ async function logAudit(sb, me, scope, action, target, note = "") {
   } catch (_) {}
 }
 async function buildBootstrapPayload(sb, me) {
-  const [driversRes, driverDocsRes, driverReqsRes, driverLocsRes, restaurantsRes, branchesRes, restDocsRes, restReqsRes, restNotesRes, ordersRes, orderItemsRes, orderReceiptsRes, orderHistoryRes, orderContactsRes, ledgerRes, restSettleRes, drvSettleRes, notifsRes, zonesRes, controlsRes, settingsRes, webAppsRes, ticketsRes, messagesRes, profilesRes, adminsRes, auditRes, authUsersRes, driverChangeReqsRes, returnReqsRes, driverEventsRes, proofStatsRes, cleanupRunsRes] = await Promise.all([
+  const [driversRes, driverDocsRes, driverReqsRes, driverLocsRes, restaurantsRes, branchesRes, restDocsRes, restReqsRes, restNotesRes, ordersRes, orderItemsRes, orderReceiptsRes, orderHistoryRes, orderContactsRes, ledgerRes, restSettleRes, drvSettleRes, notifsRes, zonesRes, citiesRes, controlsRes, settingsRes, webAppsRes, ticketsRes, messagesRes, typingRes, profilesRes, adminsRes, auditRes, authUsersRes, driverChangeReqsRes, returnReqsRes, driverEventsRes, proofStatsRes, cleanupRunsRes] = await Promise.all([
     sb.from("drivers").select("*").order("created_at", {
       ascending: false
     }).limit(500),
@@ -322,6 +322,9 @@ async function buildBootstrapPayload(sb, me) {
     sb.from("operating_zones").select("*").order("created_at", {
       ascending: false
     }).limit(200),
+    sb.from("operating_cities").select("*").order("sort_order", {
+      ascending: true
+    }).limit(200),
     sb.from("app_controls").select("*").eq("id", 1).maybeSingle(),
     sb.from("platform_settings").select("*").eq("id", 1).maybeSingle(),
     sb.from("web_applications").select("*").order("created_at", {
@@ -332,7 +335,8 @@ async function buildBootstrapPayload(sb, me) {
     }).limit(200),
     sb.from("support_messages").select("*").order("created_at", {
       ascending: true
-    }).limit(1000),
+    }).limit(1500),
+    sb.from("support_typing_states").select("*").limit(300),
     sb.from("profiles").select("*").order("created_at", {
       ascending: false
     }).limit(500),
@@ -386,9 +390,11 @@ async function buildBootstrapPayload(sb, me) {
   const drvSettles = drvSettleRes.data || [];
   const notifs = notifsRes.data || [];
   const zones = zonesRes.data || [];
+  const cities = citiesRes.data || [];
   const webApps = webAppsRes.data || [];
   const tickets = ticketsRes.data || [];
   const messages = messagesRes.data || [];
+  const typingRows = typingRes.data || [];
   const profiles = profilesRes.data || [];
   const rawAuthUsers = authUsersRes?.data?.users || [];
   const webDocPaths = [];
@@ -418,7 +424,8 @@ async function buildBootstrapPayload(sb, me) {
     ...orders.map((o)=>o.pickup_proof_photo_path),
     ...orders.map((o)=>o.delivery_proof_photo_path)
   ];
-  const [driverDocUrls, driverAvatarUrls, restDocUrls, restStorefrontUrls, receiptUrls, webDocUrls, deliveryProofUrls] = await Promise.all([
+  const allSupportAudioPaths = messages.filter((m)=>m.audio_storage_path).map((m)=>m.audio_storage_path);
+  const [driverDocUrls, driverAvatarUrls, restDocUrls, restStorefrontUrls, receiptUrls, webDocUrls, deliveryProofUrls, supportAudioUrls] = await Promise.all([
     batchSignUrls(sb, "driver-documents", allDriverDocPaths),
     batchSignUrls(sb, "driver-avatars", [
       ...drivers.map((d)=>d.profile_image),
@@ -432,7 +439,8 @@ async function buildBootstrapPayload(sb, me) {
       ...orderReceipts.map((r)=>r.storage_path)
     ]),
     batchSignUrls(sb, "web-application-docs", webDocPaths),
-    batchSignUrls(sb, "delivery-proofs", allDeliveryProofPaths)
+    batchSignUrls(sb, "delivery-proofs", allDeliveryProofPaths),
+    batchSignUrls(sb, "support-audio", allSupportAudioPaths)
   ]);
   const missingStorefront = restDocs.filter((d)=>d.document_type === "STOREFRONT_PHOTO" && !restStorefrontUrls.has(d.secure_storage_path)).map((d)=>d.secure_storage_path);
   if (missingStorefront.length) {
@@ -481,9 +489,16 @@ async function buildBootstrapPayload(sb, me) {
   const enrichedDrivers = drivers.map((d)=>{
     const dDocs = docsByDriver.get(d.id) || [];
     const personalDoc = dDocs.find((x)=>x.document_type === "personal_photo" && x.signed_url);
+    const personalDocUrl = personalDoc?.signed_url || "";
+    const profileStr = String(d.profile_image || "");
+    const isGoogleProfile = profileStr.includes("googleusercontent.com");
+    const resolvedProfileUrl = resolveDriverImgUrl(d.profile_image);
+    const preferredAvatar = (!isGoogleProfile && resolvedProfileUrl) || personalDocUrl || resolvedProfileUrl || "";
     return {
       ...d,
-      avatar_url: resolveDriverImgUrl(d.profile_image) || personalDoc?.signed_url || "",
+      avatar_url: preferredAvatar,
+      personal_photo_url: personalDocUrl || (!isGoogleProfile ? resolvedProfileUrl : "") || resolvedProfileUrl || "",
+      google_avatar_url: isGoogleProfile ? profileStr : "",
       location: locByDriver.get(d.id) || null,
       documents: dDocs,
       latest_request: reqByDriver.get(d.id) || null,
@@ -494,7 +509,9 @@ async function buildBootstrapPayload(sb, me) {
     };
   });
   const branchesByRest = new Map();
+  const branchById = new Map();
   for (const b of branches){
+    branchById.set(b.id, b);
     const arr = branchesByRest.get(b.restaurant_id) || [];
     arr.push(b);
     branchesByRest.set(b.restaurant_id, arr);
@@ -520,15 +537,21 @@ async function buildBootstrapPayload(sb, me) {
     notesByReq.set(n.registration_request_id, arr);
   }
   const restLogoMap = new Map();
+  const restStorefrontMap = new Map();
+  const restPhoneMap = new Map();
   const enrichedRestaurants = restaurants.map((r)=>{
     const lr = reqByRest.get(r.id) || null;
     const rDocs = docsByRest.get(r.id) || [];
     const sfDoc = rDocs.find((d)=>d.document_type === "STOREFRONT_PHOTO" && d.signed_url);
-    const logoUrl = (r.logo_url && String(r.logo_url).startsWith("https://") ? r.logo_url : "") || (r.logo_storage_path ? restStorefrontUrls.get(r.logo_storage_path) || restDocUrls.get(r.logo_storage_path) || "" : "") || sfDoc?.signed_url || "";
+    const storefrontUrl = sfDoc?.signed_url || (r.logo_storage_path ? restStorefrontUrls.get(r.logo_storage_path) || restDocUrls.get(r.logo_storage_path) || "" : "");
+    const logoUrl = (r.logo_url && String(r.logo_url).startsWith("https://") ? r.logo_url : "") || (r.logo_storage_path ? restStorefrontUrls.get(r.logo_storage_path) || restDocUrls.get(r.logo_storage_path) || "" : "") || storefrontUrl || "";
     if (logoUrl) restLogoMap.set(r.id, logoUrl);
+    if (storefrontUrl) restStorefrontMap.set(r.id, storefrontUrl);
+    if (r.contact_phone) restPhoneMap.set(r.id, String(r.contact_phone));
     return {
       ...r,
       logo_signed_url: logoUrl,
+      storefront_signed_url: storefrontUrl,
       branches: branchesByRest.get(r.id) || [],
       documents: rDocs,
       latest_request: lr,
@@ -563,6 +586,14 @@ async function buildBootstrapPayload(sb, me) {
       d.id,
       d.full_name
     ]));
+  const driverPhoneMap = new Map(drivers.map((d)=>[
+      d.id,
+      d.phone || ""
+    ]));
+  const driverAvatarMap = new Map(enrichedDrivers.map((d)=>[
+      d.id,
+      d.avatar_url || ""
+    ]));
   const orderMap = new Map(orders.map((o)=>[
       o.id,
       o
@@ -581,15 +612,25 @@ async function buildBootstrapPayload(sb, me) {
   const enrichedOrders = orders.map((o)=>{
     const rec = receiptByOrder.get(o.id) || null;
     const rr = returnByOrder.get(o.id) || null;
+    const rBranches = branchesByRest.get(o.restaurant_id) || [];
+    const primaryBr = (o.branch_id ? branchById.get(o.branch_id) : null) || rBranches.find((b)=>b.is_primary) || rBranches[0] || null;
+    const pickupLat = o.pickup_latitude ?? primaryBr?.pickup_latitude ?? null;
+    const pickupLng = o.pickup_longitude ?? primaryBr?.pickup_longitude ?? null;
     const pickupUpAt = o.pickup_proof_photo_path ? (o.pickup_proof_uploaded_at || o.picked_up_at || o.updated_at || o.created_at || null) : (o.pickup_proof_uploaded_at || null);
     const deliveryUpAt = o.delivery_proof_photo_path ? (o.delivery_proof_uploaded_at || o.delivered_at || o.updated_at || o.created_at || null) : (o.delivery_proof_uploaded_at || null);
     const pickupExpAt = o.pickup_proof_photo_path && pickupUpAt ? new Date(new Date(pickupUpAt).getTime() + RETENTION_MS).toISOString() : null;
     const deliveryExpAt = o.delivery_proof_photo_path && deliveryUpAt ? new Date(new Date(deliveryUpAt).getTime() + RETENTION_MS).toISOString() : null;
     return {
       ...o,
+      pickup_latitude: pickupLat,
+      pickup_longitude: pickupLng,
+      branch_name: primaryBr?.name_ar || "",
       restaurant_name: restNameMap.get(o.restaurant_id) || "مطعم",
       restaurant_logo_url: restLogoMap.get(o.restaurant_id) || "",
+      restaurant_storefront_url: restStorefrontMap.get(o.restaurant_id) || "",
       driver_name: o.assigned_driver_id ? driverNameMap.get(o.assigned_driver_id) || "" : "",
+      driver_phone: o.assigned_driver_id ? driverPhoneMap.get(o.assigned_driver_id) || "" : "",
+      driver_avatar_url: o.assigned_driver_id ? driverAvatarMap.get(o.assigned_driver_id) || "" : "",
       customer_phone: contactByOrder.get(o.id) || "",
       receipt: rec ? {
         ...rec,
@@ -621,8 +662,13 @@ async function buildBootstrapPayload(sb, me) {
         order_suffix_3: eo.order_suffix_3,
         restaurant_name: eo.restaurant_name,
         restaurant_logo_url: eo.restaurant_logo_url,
+        restaurant_storefront_url: eo.restaurant_storefront_url,
         customer_name: eo.customer_name,
         detailed_address_ar: eo.detailed_address_ar,
+        pickup_latitude: eo.pickup_latitude,
+        pickup_longitude: eo.pickup_longitude,
+        customer_latitude: eo.customer_latitude,
+        customer_longitude: eo.customer_longitude,
         status: eo.status,
         delivery_fee: eo.delivery_fee,
         driver_net_earning: eo.driver_net_earning,
@@ -651,6 +697,7 @@ async function buildBootstrapPayload(sb, me) {
       driver_name: drv?.full_name || "مندوب",
       driver_code: drv?.driver_code || "",
       driver_phone: drv?.phone || "",
+      driver_avatar_url: drv?.avatar_url || "",
       current_photo_url: resolveDriverImgUrl(cr.current_storage_path) || existingDoc?.signed_url || (cr.change_type === "profile_photo" || cr.change_type === "personal_photo" ? drv?.avatar_url || "" : ""),
       proposed_photo_url: resolveDriverImgUrl(cr.proposed_storage_path)
     };
@@ -710,24 +757,54 @@ async function buildBootstrapPayload(sb, me) {
       signed_documents: signedDocs
     };
   });
+  const TYPING_STALE_MS = 12000;
+  const nowMs = Date.now();
+  const typingByTicket = new Map();
+  for (const row of typingRows){
+    const active = Boolean(row.is_typing) && row.updated_at && (nowMs - Date.parse(row.updated_at) < TYPING_STALE_MS);
+    const cur = typingByTicket.get(row.ticket_id) || { driver: false, restaurant: false, support: false };
+    if (row.actor_role === "driver") cur.driver = active;
+    else if (row.actor_role === "restaurant") cur.restaurant = active;
+    else cur.support = active;
+    typingByTicket.set(row.ticket_id, cur);
+  }
   const msgsByTicket = new Map();
   for (const m of messages){
     const arr = msgsByTicket.get(m.ticket_id) || [];
-    arr.push(m);
+    arr.push({
+      ...m,
+      message_type: m.message_type || (m.audio_storage_path ? "audio" : "text"),
+      audio_signed_url: m.audio_storage_path ? supportAudioUrls.get(m.audio_storage_path) || "" : ""
+    });
     msgsByTicket.set(m.ticket_id, arr);
   }
   const enrichedTickets = tickets.map((t)=>{
       const isRest = t.participant_type === "restaurant" || (!!t.restaurant_id && !t.driver_id);
       const restName = t.restaurant_id ? (restNameMap.get(t.restaurant_id) || "مطعم") : "";
       const drvName = t.driver_id ? (driverNameMap.get(t.driver_id) || "مندوب") : "";
+      const tMsgs = msgsByTicket.get(t.id) || [];
+      const typ = typingByTicket.get(t.id) || { driver: false, restaurant: false, support: false };
+      const drvAvatar = t.driver_id ? (driverAvatarMap.get(t.driver_id) || "") : "";
+      const restLogo = t.restaurant_id ? (restLogoMap.get(t.restaurant_id) || "") : "";
+      const restStorefront = t.restaurant_id ? (restStorefrontMap.get(t.restaurant_id) || "") : "";
+      const phone = isRest ? (t.restaurant_id ? (restPhoneMap.get(t.restaurant_id) || "") : "") : (t.driver_id ? (driverPhoneMap.get(t.driver_id) || "") : "");
+      const unreadCount = tMsgs.filter((m)=>m.sender_role !== "support" && !m.is_read).length;
       return {
         ...t,
         participant_type: isRest ? "restaurant" : "driver",
         restaurant_name: restName,
-        restaurant_logo_url: t.restaurant_id ? (restLogoMap.get(t.restaurant_id) || "") : "",
+        restaurant_logo_url: restLogo,
+        restaurant_storefront_url: restStorefront,
         driver_name: drvName,
+        driver_avatar_url: drvAvatar,
         participant_name: isRest ? restName : drvName,
-        messages: msgsByTicket.get(t.id) || []
+        participant_avatar_url: isRest ? (restLogo || restStorefront) : drvAvatar,
+        participant_phone: phone,
+        driver_is_typing: typ.driver,
+        restaurant_is_typing: typ.restaurant,
+        admin_is_typing: typ.support,
+        unread_count: unreadCount,
+        messages: tMsgs
       };
     });
   const profileMap = new Map(profiles.map((p)=>[
@@ -762,6 +839,7 @@ async function buildBootstrapPayload(sb, me) {
     driverSettlements: enrichedDrvSettles,
     notifications: enrichedNotifs,
     zones,
+    cities,
     webApplications: enrichedWebApps,
     supportTickets: enrichedTickets,
     authUsers: enrichedAuthUsers,
@@ -831,28 +909,116 @@ Deno.serve(async (req)=>{
       return jsonResp(await buildBootstrapPayload(sb, me));
     }
     if (action === "fleet_live") {
-      const [driversRes, locsRes, ordersRes, branchesRes, zonesRes] = await Promise.all([
-        sb.from("drivers").select("id, full_name, phone, driver_code, vehicle_type, vehicle_model, vehicle_plate_number, account_status, availability_status, verification_status, updated_at"),
-        sb.from("driver_locations").select("*"),
-        sb.from("delivery_orders").select("id, order_number, order_reference_number, status, assigned_driver_id, restaurant_id, customer_name, detailed_address_ar, customer_latitude, customer_longitude, created_at").not("status", "in", '("DELIVERED","COMPLETED","CANCELLED")'),
-        sb.from("restaurant_branches").select("id, restaurant_id, name_ar, address_ar, pickup_latitude, pickup_longitude, is_active"),
-        sb.from("operating_zones").select("*")
+      const ACTIVE_ORDER_STATUSES = new Set([
+        "ACCEPTED",
+        "DRIVER_ACCEPTED",
+        "DRIVER_HEADING_TO_RESTAURANT",
+        "DRIVER_ARRIVED_AT_RESTAURANT",
+        "DRIVER_ARRIVED_RESTAURANT",
+        "PICKED_UP",
+        "DRIVER_HEADING_TO_CUSTOMER",
+        "HEADING_TO_CUSTOMER",
+        "RETURNING_TO_RESTAURANT"
       ]);
+      const [driversRes, driverDocsRes, locsRes, ordersRes, branchesRes, restsRes, restDocsRes, zonesRes, citiesRes] = await Promise.all([
+        sb.from("drivers").select("id, full_name, phone, driver_code, profile_image, vehicle_type, vehicle_model, vehicle_plate_number, account_status, availability_status, verification_status, updated_at"),
+        sb.from("driver_documents").select("driver_id, document_type, storage_path").eq("document_type", "personal_photo"),
+        sb.from("driver_locations").select("*"),
+        sb.from("delivery_orders").select("id, order_number, order_reference_number, order_suffix_3, status, assigned_driver_id, restaurant_id, branch_id, customer_name, detailed_address_ar, pickup_latitude, pickup_longitude, customer_latitude, customer_longitude, delivery_fee, driver_net_earning, created_at").not("status", "in", '("DELIVERED","COMPLETED","CANCELLED")'),
+        sb.from("restaurant_branches").select("id, restaurant_id, name_ar, address_ar, pickup_latitude, pickup_longitude, is_primary, is_active"),
+        sb.from("restaurants").select("id, name_ar, logo_url, logo_storage_path, contact_phone"),
+        sb.from("restaurant_documents").select("restaurant_id, document_type, secure_storage_path").eq("document_type", "STOREFRONT_PHOTO"),
+        sb.from("operating_zones").select("*"),
+        sb.from("operating_cities").select("*").order("sort_order", { ascending: true })
+      ]);
+      const fDrivers = driversRes.data || [];
+      const fDrvDocs = driverDocsRes.data || [];
+      const fRests = restsRes.data || [];
+      const fRestDocs = restDocsRes.data || [];
+      const fBranches = branchesRes.data || [];
+      const fOrders = ordersRes.data || [];
+      const drvDocPaths = [...fDrvDocs.map((d)=>d.storage_path), ...fDrivers.map((d)=>d.profile_image)].filter((p)=>p && !String(p).startsWith("https://"));
+      const restSfPaths = [...fRestDocs.map((d)=>d.secure_storage_path), ...fRests.map((r)=>r.logo_storage_path)].filter(Boolean);
+      const [drvDocUrlMap, drvAvUrlMap, restSfUrlMap] = await Promise.all([
+        batchSignUrls(sb, "driver-documents", drvDocPaths),
+        batchSignUrls(sb, "driver-avatars", fDrivers.map((d)=>d.profile_image).filter((p)=>p && !String(p).startsWith("https://"))),
+        batchSignUrls(sb, "restaurant-storefronts", restSfPaths)
+      ]);
+      const pDocByDrv = new Map(fDrvDocs.map((d)=>[d.driver_id, d.storage_path]));
+      const sfDocByRest = new Map(fRestDocs.map((d)=>[d.restaurant_id, d.secure_storage_path]));
+      const restMeta = new Map(fRests.map((r)=>{
+        const sfPath = sfDocByRest.get(r.id);
+        const sfUrl = (sfPath ? restSfUrlMap.get(sfPath) || "" : "") || (r.logo_storage_path ? restSfUrlMap.get(r.logo_storage_path) || "" : "");
+        const logoUrl = (r.logo_url && String(r.logo_url).startsWith("https://") ? r.logo_url : "") || (r.logo_storage_path ? restSfUrlMap.get(r.logo_storage_path) || "" : "") || sfUrl || "";
+        return [r.id, { name_ar: r.name_ar || "مطعم", logo_url: logoUrl, storefront_url: sfUrl, phone: r.contact_phone || "" }];
+      }));
+      const brById = new Map();
+      const brByRest = new Map();
+      for (const b of fBranches){
+        brById.set(b.id, b);
+        const arr = brByRest.get(b.restaurant_id) || [];
+        arr.push(b);
+        brByRest.set(b.restaurant_id, arr);
+      }
+      const enrichedBranches = fBranches.map((b)=>{
+        const rm = restMeta.get(b.restaurant_id);
+        return {
+          ...b,
+          restaurant_name: rm?.name_ar || "مطعم",
+          restaurant_logo_url: rm?.logo_url || "",
+          restaurant_storefront_url: rm?.storefront_url || ""
+        };
+      });
+      const enrichedActiveOrders = fOrders.map((o)=>{
+        const rm = restMeta.get(o.restaurant_id);
+        const rBrs = brByRest.get(o.restaurant_id) || [];
+        const br = (o.branch_id ? brById.get(o.branch_id) : null) || rBrs.find((x)=>x.is_primary) || rBrs[0] || null;
+        return {
+          ...o,
+          pickup_latitude: o.pickup_latitude ?? br?.pickup_latitude ?? null,
+          pickup_longitude: o.pickup_longitude ?? br?.pickup_longitude ?? null,
+          restaurant_name: rm?.name_ar || "مطعم",
+          restaurant_logo_url: rm?.logo_url || "",
+          restaurant_storefront_url: rm?.storefront_url || ""
+        };
+      });
+      const actByDrv = new Map();
+      for (const o of enrichedActiveOrders){
+        if (o.assigned_driver_id && ACTIVE_ORDER_STATUSES.has(o.status)) {
+          const arr = actByDrv.get(o.assigned_driver_id) || [];
+          arr.push(o);
+          actByDrv.set(o.assigned_driver_id, arr);
+        }
+      }
       const locMap = new Map((locsRes.data || []).map((l)=>[
           l.driver_id,
           l
         ]));
-      const liveDrivers = (driversRes.data || []).map((d)=>({
+      const liveDrivers = fDrivers.map((d)=>{
+        const pStr = String(d.profile_image || "");
+        const isGoogle = pStr.includes("googleusercontent.com");
+        const directRes = pStr.startsWith("https://") ? pStr : drvDocUrlMap.get(pStr) || drvAvUrlMap.get(pStr) || "";
+        const docPath = pDocByDrv.get(d.id);
+        const docUrl = docPath ? drvDocUrlMap.get(docPath) || "" : "";
+        const act = actByDrv.get(d.id) || [];
+        return {
           ...d,
+          avatar_url: (!isGoogle && directRes) || docUrl || directRes || "",
+          personal_photo_url: docUrl || (!isGoogle ? directRes : "") || directRes || "",
+          active_orders: act,
+          active_orders_count: act.length,
+          radar_locked_by_limit: act.length >= 2,
           location: locMap.get(d.id) || null
-        }));
+        };
+      });
       return jsonResp({
         ok: true,
         serverTime: new Date().toISOString(),
         drivers: liveDrivers,
-        activeOrders: ordersRes.data || [],
-        branches: branchesRes.data || [],
-        zones: zonesRes.data || []
+        activeOrders: enrichedActiveOrders,
+        branches: enrichedBranches,
+        zones: zonesRes.data || [],
+        cities: citiesRes.data || []
       });
     }
     // --- DRIVERS & DOCS ---
@@ -1604,11 +1770,93 @@ Deno.serve(async (req)=>{
         ok: true
       });
     }
-    // --- OPERATING ZONES ---
+    // --- OPERATING CITIES & ZONES ---
+    if (action === "city_create") {
+      const nameAr = String(body.name_ar || "").trim();
+      if (!nameAr) return jsonResp({
+        ok: false,
+        error: "MISSING_CITY_NAME"
+      }, 400);
+      const { data, error } = await sb.from("operating_cities").insert({
+        name_ar: nameAr,
+        governorate_ar: String(body.governorate_ar || "القاهرة").trim(),
+        center_lat: Number(body.center_lat || 30.0444),
+        center_lng: Number(body.center_lng || 31.2357),
+        default_zoom: Math.max(8, Math.min(18, Math.round(Number(body.default_zoom || 13)))),
+        is_active: body.is_active !== false,
+        restaurants_enabled: body.restaurants_enabled !== false,
+        delivery_enabled: body.delivery_enabled !== false,
+        sort_order: Number(body.sort_order || 100)
+      }).select("*").single();
+      if (error) return jsonResp({
+        ok: false,
+        error: error.message
+      }, 400);
+      await logAudit(sb, me, "المدن والمناطق", "إضافة مدينة/مكان عمل جديد", data.name_ar, data.governorate_ar);
+      return jsonResp({
+        ok: true,
+        city: data
+      });
+    }
+    if (action === "city_update" || action === "city_toggle") {
+      const cityId = String(body.cityId || "");
+      if (!cityId) return jsonResp({
+        ok: false,
+        error: "MISSING_CITY_ID"
+      }, 400);
+      const patch = {
+        updated_at: new Date().toISOString()
+      };
+      for (const k of [
+        "name_ar",
+        "governorate_ar",
+        "center_lat",
+        "center_lng",
+        "default_zoom",
+        "is_active",
+        "restaurants_enabled",
+        "delivery_enabled",
+        "sort_order"
+      ]){
+        if (body[k] !== undefined) patch[k] = body[k];
+      }
+      const { data, error } = await sb.from("operating_cities").update(patch).eq("id", cityId).select("*").maybeSingle();
+      if (error) return jsonResp({
+        ok: false,
+        error: error.message
+      }, 400);
+      await logAudit(sb, me, "المدن والمناطق", "تحديث حالة/بيانات مدينة تشغيل", data?.name_ar || cityId);
+      return jsonResp({
+        ok: true,
+        city: data || null
+      });
+    }
+    if (action === "city_delete") {
+      const cityId = String(body.cityId || "");
+      if (!cityId) return jsonResp({
+        ok: false,
+        error: "MISSING_CITY_ID"
+      }, 400);
+      await sb.from("operating_zones").update({
+        city_id: null
+      }).eq("city_id", cityId);
+      const { error } = await sb.from("operating_cities").delete().eq("id", cityId);
+      if (error) return jsonResp({
+        ok: false,
+        error: error.message
+      }, 400);
+      await logAudit(sb, me, "المدن والمناطق", "حذف مدينة تشغيل", cityId);
+      return jsonResp({
+        ok: true
+      });
+    }
     if (action === "zone_create") {
+      const cityId = body.city_id && /^[0-9a-f-]{36}$/i.test(String(body.city_id)) ? String(body.city_id) : null;
       const { data, error } = await sb.from("operating_zones").insert({
         name_ar: String(body.name_ar || "منطقة جديدة").trim(),
         city_ar: String(body.city_ar || "القاهرة").trim(),
+        city_id: cityId,
+        notes_ar: body.notes_ar ? String(body.notes_ar).trim() : null,
         polygon: Array.isArray(body.polygon) ? body.polygon : [],
         area_km2: Number(body.area_km2 || 0),
         color: String(body.color || "#673B91"),
@@ -1628,10 +1876,14 @@ Deno.serve(async (req)=>{
     }
     if (action === "zone_toggle" || action === "zone_update") {
       const zoneId = String(body.zoneId || "");
-      const patch = {};
+      const patch = {
+        updated_at: new Date().toISOString()
+      };
       for (const k of [
         "name_ar",
         "city_ar",
+        "city_id",
+        "notes_ar",
         "polygon",
         "area_km2",
         "color",
@@ -1639,16 +1891,17 @@ Deno.serve(async (req)=>{
         "restaurants_enabled",
         "delivery_enabled"
       ]){
-        if (body[k] !== undefined) patch[k] = body[k];
+        if (body[k] !== undefined) patch[k] = k === "city_id" && !body[k] ? null : body[k];
       }
-      const { error } = await sb.from("operating_zones").update(patch).eq("id", zoneId);
+      const { data, error } = await sb.from("operating_zones").update(patch).eq("id", zoneId).select("*").maybeSingle();
       if (error) return jsonResp({
         ok: false,
         error: error.message
       }, 400);
-      await logAudit(sb, me, "المناطق", "تحديث حالة منطقة تشغيل", zoneId);
+      await logAudit(sb, me, "المناطق", "تحديث حالة منطقة تشغيل", data?.name_ar || zoneId);
       return jsonResp({
-        ok: true
+        ok: true,
+        zone: data || null
       });
     }
     if (action === "zone_delete") {
@@ -1745,24 +1998,229 @@ Deno.serve(async (req)=>{
       });
     }
     // --- SUPPORT & NOTIFICATIONS ---
-    if (action === "support_reply") {
+    if (action === "support_poll") {
+      const ticketId = body.ticketId ? String(body.ticketId) : "";
+      const markRead = Boolean(body.markRead);
+      if (ticketId && markRead) {
+        await sb.from("support_messages").update({
+          is_read: true
+        }).eq("ticket_id", ticketId).neq("sender_role", "support").eq("is_read", false);
+      }
+      const [tRes, mRes, typRes, drvRes, dDocsRes, restRes, rDocsRes] = await Promise.all([
+        sb.from("support_tickets").select("*").order("updated_at", {
+          ascending: false
+        }).limit(200),
+        ticketId ? sb.from("support_messages").select("*").eq("ticket_id", ticketId).order("created_at", {
+          ascending: true
+        }).limit(500) : sb.from("support_messages").select("id, ticket_id, sender_role, message_text, message_type, audio_storage_path, audio_duration_sec, audio_mime_type, is_read, created_at").order("created_at", {
+          ascending: true
+        }).limit(1500),
+        sb.from("support_typing_states").select("*").limit(300),
+        sb.from("drivers").select("id, full_name, phone, driver_code, profile_image, availability_status, account_status").limit(500),
+        sb.from("driver_documents").select("driver_id, document_type, storage_path").eq("document_type", "personal_photo").limit(500),
+        sb.from("restaurants").select("id, name_ar, contact_phone, logo_url, logo_storage_path, verification_status").limit(500),
+        sb.from("restaurant_documents").select("restaurant_id, document_type, secure_storage_path").eq("document_type", "STOREFRONT_PHOTO").limit(500)
+      ]);
+      const pTickets = tRes.data || [];
+      const pMsgs = mRes.data || [];
+      const pTyping = typRes.data || [];
+      const pDrivers = drvRes.data || [];
+      const pDriverDocs = dDocsRes.data || [];
+      const pRests = restRes.data || [];
+      const pRestDocs = rDocsRes.data || [];
+      const audioPaths = pMsgs.filter((m)=>m.audio_storage_path).map((m)=>m.audio_storage_path);
+      const drvPaths = [
+        ...pDriverDocs.map((d)=>d.storage_path),
+        ...pDrivers.map((d)=>d.profile_image)
+      ].filter((p)=>p && !String(p).startsWith("https://"));
+      const restPaths = [
+        ...pRestDocs.map((d)=>d.secure_storage_path),
+        ...pRests.map((r)=>r.logo_storage_path)
+      ].filter(Boolean);
+      const [audioUrlMap, dDocUrlMap, dAvUrlMap, rSfUrlMap] = await Promise.all([
+        batchSignUrls(sb, "support-audio", audioPaths),
+        batchSignUrls(sb, "driver-documents", drvPaths),
+        batchSignUrls(sb, "driver-avatars", pDrivers.map((d)=>d.profile_image).filter((p)=>p && !String(p).startsWith("https://"))),
+        batchSignUrls(sb, "restaurant-storefronts", restPaths)
+      ]);
+      const personalDocByDrv = new Map(pDriverDocs.map((d)=>[d.driver_id, d.storage_path]));
+      const sfDocByRest = new Map(pRestDocs.map((d)=>[d.restaurant_id, d.secure_storage_path]));
+      const drvInfoMap = new Map(pDrivers.map((d)=>{
+        const pStr = String(d.profile_image || "");
+        const isGoogle = pStr.includes("googleusercontent.com");
+        const directRes = pStr.startsWith("https://") ? pStr : dDocUrlMap.get(pStr) || dAvUrlMap.get(pStr) || "";
+        const docPath = personalDocByDrv.get(d.id);
+        const docUrl = docPath ? dDocUrlMap.get(docPath) || "" : "";
+        return [d.id, {
+          name: d.full_name || "مندوب",
+          phone: d.phone || "",
+          avatar_url: (!isGoogle && directRes) || docUrl || directRes || ""
+        }];
+      }));
+      const restInfoMap = new Map(pRests.map((r)=>{
+        const sfPath = sfDocByRest.get(r.id);
+        const sfUrl = (sfPath ? rSfUrlMap.get(sfPath) || "" : "") || (r.logo_storage_path ? rSfUrlMap.get(r.logo_storage_path) || "" : "");
+        const logoUrl = (r.logo_url && String(r.logo_url).startsWith("https://") ? r.logo_url : "") || (r.logo_storage_path ? rSfUrlMap.get(r.logo_storage_path) || "" : "") || sfUrl || "";
+        return [r.id, {
+          name: r.name_ar || "مطعم",
+          phone: r.contact_phone || "",
+          logo_url: logoUrl,
+          storefront_url: sfUrl
+        }];
+      }));
+      const TYPING_STALE_MS = 12000;
+      const nowMs = Date.now();
+      const typingMap = new Map();
+      for (const row of pTyping){
+        const active = Boolean(row.is_typing) && row.updated_at && (nowMs - Date.parse(row.updated_at) < TYPING_STALE_MS);
+        const cur = typingMap.get(row.ticket_id) || { driver: false, restaurant: false, support: false };
+        if (row.actor_role === "driver") cur.driver = active;
+        else if (row.actor_role === "restaurant") cur.restaurant = active;
+        else cur.support = active;
+        typingMap.set(row.ticket_id, cur);
+      }
+      const msgsByTid = new Map();
+      for (const m of pMsgs){
+        const arr = msgsByTid.get(m.ticket_id) || [];
+        arr.push({
+          ...m,
+          message_type: m.message_type || (m.audio_storage_path ? "audio" : "text"),
+          audio_signed_url: m.audio_storage_path ? audioUrlMap.get(m.audio_storage_path) || "" : ""
+        });
+        msgsByTid.set(m.ticket_id, arr);
+      }
+      let unreadByTid = new Map();
+      if (ticketId) {
+        const { data: unreadRows } = await sb.from("support_messages").select("ticket_id").neq("sender_role", "support").eq("is_read", false).limit(1000);
+        for (const r of unreadRows || []){
+          unreadByTid.set(r.ticket_id, (unreadByTid.get(r.ticket_id) || 0) + 1);
+        }
+      }
+      const outTickets = pTickets.map((t)=>{
+        const isRest = t.participant_type === "restaurant" || (!!t.restaurant_id && !t.driver_id);
+        const dInfo = t.driver_id ? drvInfoMap.get(t.driver_id) : null;
+        const rInfo = t.restaurant_id ? restInfoMap.get(t.restaurant_id) : null;
+        const typ = typingMap.get(t.id) || { driver: false, restaurant: false, support: false };
+        const tMsgs = msgsByTid.get(t.id);
+        const unreadCount = ticketId ? (unreadByTid.get(t.id) || 0) : (tMsgs || []).filter((m)=>m.sender_role !== "support" && !m.is_read).length;
+        return {
+          ...t,
+          participant_type: isRest ? "restaurant" : "driver",
+          restaurant_name: rInfo?.name || (t.restaurant_id ? "مطعم" : ""),
+          restaurant_logo_url: rInfo?.logo_url || "",
+          restaurant_storefront_url: rInfo?.storefront_url || "",
+          driver_name: dInfo?.name || (t.driver_id ? "مندوب" : ""),
+          driver_avatar_url: dInfo?.avatar_url || "",
+          participant_name: isRest ? (rInfo?.name || "مطعم") : (dInfo?.name || "مندوب"),
+          participant_avatar_url: isRest ? (rInfo?.logo_url || rInfo?.storefront_url || "") : (dInfo?.avatar_url || ""),
+          participant_phone: isRest ? (rInfo?.phone || "") : (dInfo?.phone || ""),
+          driver_is_typing: typ.driver,
+          restaurant_is_typing: typ.restaurant,
+          admin_is_typing: typ.support,
+          unread_count: unreadCount,
+          ...(tMsgs ? { messages: tMsgs } : {})
+        };
+      });
+      return jsonResp({
+        ok: true,
+        serverTime: new Date().toISOString(),
+        ticketId: ticketId || null,
+        tickets: outTickets,
+        messages: ticketId ? (msgsByTid.get(ticketId) || []) : null
+      });
+    }
+    if (action === "support_typing") {
       const ticketId = String(body.ticketId || "");
-      const text = String(body.message_text || "").trim();
-      if (!ticketId || !text) return jsonResp({
+      if (!ticketId) return jsonResp({
         ok: false,
-        error: "EMPTY_MESSAGE"
+        error: "MISSING_TICKET_ID"
       }, 400);
-      const { error } = await sb.from("support_messages").insert({
+      const isTyping = Boolean(body.isTyping);
+      const { error } = await sb.from("support_typing_states").upsert({
         ticket_id: ticketId,
-        sender_id: null,
-        sender_role: "support",
-        message_text: text,
-        is_read: false
+        actor_role: "support",
+        is_typing: isTyping,
+        updated_at: new Date().toISOString()
+      }, {
+        onConflict: "ticket_id,actor_role"
       });
       if (error) return jsonResp({
         ok: false,
         error: error.message
       }, 400);
+      return jsonResp({
+        ok: true
+      });
+    }
+    if (action === "support_audio_upload_url") {
+      const ticketId = String(body.ticketId || "").replace(/[^a-zA-Z0-9-]/g, "");
+      if (!ticketId) return jsonResp({
+        ok: false,
+        error: "MISSING_TICKET_ID"
+      }, 400);
+      const mimeType = String(body.mimeType || "audio/webm").toLowerCase().split(";")[0].trim();
+      const extMap = {
+        "audio/webm": "webm",
+        "video/webm": "webm",
+        "audio/ogg": "ogg",
+        "audio/mp4": "m4a",
+        "audio/x-m4a": "m4a",
+        "audio/aac": "aac",
+        "audio/mpeg": "mp3",
+        "audio/wav": "wav"
+      };
+      const ext = extMap[mimeType] || "webm";
+      const path = `admin/${ticketId}/${Date.now()}.${ext}`;
+      const { data, error } = await sb.storage.from("support-audio").createSignedUploadUrl(path);
+      if (error || !data) return jsonResp({
+        ok: false,
+        error: error?.message || "AUDIO_UPLOAD_URL_FAILED"
+      }, 400);
+      return jsonResp({
+        ok: true,
+        path,
+        signedUrl: data.signedUrl,
+        token: data.token,
+        mimeType
+      });
+    }
+    if (action === "support_reply") {
+      const ticketId = String(body.ticketId || "");
+      const msgType = String(body.message_type || (body.audio_storage_path ? "audio" : "text")).toLowerCase();
+      const audioPath = body.audio_storage_path ? normalizeBucketPath("support-audio", String(body.audio_storage_path)) : "";
+      const rawText = String(body.message_text || "").trim();
+      const text = rawText || (msgType === "audio" ? "رسالة صوتية" : "");
+      if (!ticketId || (msgType !== "audio" && !text) || (msgType === "audio" && !audioPath)) {
+        return jsonResp({
+          ok: false,
+          error: "EMPTY_MESSAGE"
+        }, 400);
+      }
+      const insertRow = {
+        ticket_id: ticketId,
+        sender_id: null,
+        sender_role: "support",
+        message_text: text,
+        message_type: msgType === "audio" ? "audio" : "text",
+        audio_storage_path: msgType === "audio" ? audioPath : null,
+        audio_duration_sec: msgType === "audio" && body.audio_duration_sec !== undefined ? Math.max(0, Number(body.audio_duration_sec) || 0) : null,
+        audio_mime_type: msgType === "audio" ? String(body.audio_mime_type || "audio/webm").split(";")[0].trim() : null,
+        is_read: false
+      };
+      const { data: insertedMsg, error } = await sb.from("support_messages").insert(insertRow).select("*").single();
+      if (error) return jsonResp({
+        ok: false,
+        error: error.message
+      }, 400);
+      // Stop admin typing indicator immediately on send
+      await sb.from("support_typing_states").upsert({
+        ticket_id: ticketId,
+        actor_role: "support",
+        is_typing: false,
+        updated_at: new Date().toISOString()
+      }, {
+        onConflict: "ticket_id,actor_role"
+      });
       const { data: tRow } = await sb.from("support_tickets").select("participant_type, restaurant_id, driver_id").eq("id", ticketId).maybeSingle();
       await sb.from("support_tickets").update({
         status: "open",
@@ -1772,15 +2230,21 @@ Deno.serve(async (req)=>{
         await sb.from("restaurant_notifications").insert({
           restaurant_id: tRow.restaurant_id,
           notification_type: "ADMIN_NOTICE",
-          title_ar: "رد جديد من دعم سِكّة",
-          body_ar: text.slice(0, 220),
+          title_ar: msgType === "audio" ? "رسالة صوتية من دعم سِكّة" : "رد جديد من دعم سِكّة",
+          body_ar: msgType === "audio" ? "استمع للرسالة الصوتية من داخل شاشة الدعم الفني." : text.slice(0, 220),
           related_entity_type: "SUPPORT",
           related_entity_id: ticketId
         });
       }
-      await logAudit(sb, me, "الدعم الفني", tRow?.restaurant_id ? "رد على تذكرة مطعم" : "رد على تذكرة مندوب", ticketId);
+      let audioSignedUrl = "";
+      if (audioPath) {
+        const sMap = await batchSignUrls(sb, "support-audio", [audioPath]);
+        audioSignedUrl = sMap.get(audioPath) || "";
+      }
+      await logAudit(sb, me, "الدعم الفني", msgType === "audio" ? (tRow?.restaurant_id ? "إرسال رسالة صوتية لمطعم" : "إرسال رسالة صوتية لمندوب") : (tRow?.restaurant_id ? "رد على تذكرة مطعم" : "رد على تذكرة مندوب"), ticketId);
       return jsonResp({
-        ok: true
+        ok: true,
+        message: insertedMsg ? { ...insertedMsg, audio_signed_url: audioSignedUrl } : null
       });
     }
     if (action === "support_status") {
@@ -1796,13 +2260,18 @@ Deno.serve(async (req)=>{
       });
     }
     if (action === "support_delete") {
-      await sb.from("support_messages").delete().eq("ticket_id", body.ticketId);
-      const { error } = await sb.from("support_tickets").delete().eq("id", body.ticketId);
+      const tid = String(body.ticketId || "");
+      const { data: audioMsgs } = await sb.from("support_messages").select("audio_storage_path").eq("ticket_id", tid);
+      const aPaths = (audioMsgs || []).map((m)=>m.audio_storage_path).filter(Boolean);
+      if (aPaths.length) await sb.storage.from("support-audio").remove(aPaths);
+      await sb.from("support_typing_states").delete().eq("ticket_id", tid);
+      await sb.from("support_messages").delete().eq("ticket_id", tid);
+      const { error } = await sb.from("support_tickets").delete().eq("id", tid);
       if (error) return jsonResp({
         ok: false,
         error: error.message
       }, 400);
-      await logAudit(sb, me, "الدعم الفني", "حذف تذكرة دعم", String(body.ticketId));
+      await logAudit(sb, me, "الدعم الفني", "حذف تذكرة دعم", tid);
       return jsonResp({
         ok: true
       });

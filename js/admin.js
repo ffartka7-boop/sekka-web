@@ -70,8 +70,13 @@
     orderFilter: 'ALL',     // 'ALL' | 'ACTIVE' | 'DONE' | 'RETURNED' | 'CANCELLED'
     proofFilter: 'ALL',     // 'ALL' | 'PICKUP' | 'DELIVERY' | 'PURGED'
     dispatch: 'all',        // 'all' | 'working' | 'at_limit' | 'available_slot'
-    couriers: 'pending',    // 'pending' | 'changes' | 'approved' | 'all' | 'web' | 'support'
+    zonesGov: 'ALL',        // 'ALL' | 'القاهرة' | 'الجيزة'
+    couriers: 'pending',    // 'pending' | 'changes' | 'approved' | 'all' | 'web'
     partners: 'all',        // 'all' | 'restaurants' | 'supermarkets' | 'pending' | 'web'
+    driverSupportTicketId: null,
+    driverSupportFilter: 'ALL',
+    restaurantSupportTicketId: null,
+    restaurantSupportFilter: 'ALL',
     apps: 'controls',       // 'controls' | 'releases' | 'cms' | 'notify'
     system: 'users'         // 'users' | 'admins' | 'audit' | 'cleanup'
   };
@@ -85,15 +90,55 @@
     'ACCEPTED', 'DRIVER_ACCEPTED', 'DRIVER_HEADING_TO_RESTAURANT',
     'DRIVER_ARRIVED_AT_RESTAURANT', 'DRIVER_ARRIVED_RESTAURANT'
   ]);
-  const restLogoHtml = (url, name) => url
-    ? `<img src="${esc(url)}" alt="${esc(name || 'مطعم')}" class="rest-logo-mini" loading="lazy">`
+  const restLogoHtml = (url, name, zoomable = true) => url
+    ? `<img src="${esc(url)}" alt="${esc(name || 'مطعم')}" class="rest-logo-mini ${zoomable ? 'zoomable-media' : ''}" loading="lazy"${zoomable ? ` data-zoom-url="${esc(url)}" data-zoom-label="لوجو ${esc(name || 'المطعم')}" title="اضغط للتكبير"` : ''}>`
     : `<div class="rest-logo-fallback">${esc((name || 'م').trim().charAt(0))}</div>`;
+  const restMediaPairHtml = (logoUrl, storefrontUrl, name) => {
+    const safeName = esc(name || 'المطعم');
+    const logoPart = restLogoHtml(logoUrl, name, true);
+    const sfPart = storefrontUrl && storefrontUrl !== logoUrl
+      ? `<img src="${esc(storefrontUrl)}" alt="واجهة ${safeName}" class="rest-storefront-thumb zoomable-media" loading="lazy" data-zoom-url="${esc(storefrontUrl)}" data-zoom-label="صورة واجهة ${safeName}" title="اضغط لتكبير صورة المطعم">`
+      : '';
+    return `<div class="rest-media-pair">${logoPart}${sfPart}</div>`;
+  };
+  const driverAvatarHtml = (url, name, size = 'lg', label = '') => {
+    const init = esc((name || 'د').trim().charAt(0).toUpperCase());
+    const cls = size === 'md' ? 'driver-avatar-md' : 'driver-avatar-lg';
+    const fCls = size === 'md' ? 'driver-avatar-fallback md' : 'driver-avatar-fallback';
+    const lbl = esc(label || `الصورة الشخصية — ${name || 'مندوب'}`);
+    return url
+      ? `<img src="${esc(url)}" alt="${lbl}" class="${cls} zoomable-media" loading="lazy" data-zoom-url="${esc(url)}" data-zoom-label="${lbl}" title="اضغط لتكبير الصورة الشخصية">`
+      : `<div class="${fCls}">${init}</div>`;
+  };
+  function bindZoomableMedia(container) {
+    if (!container) return;
+    container.querySelectorAll('[data-zoom-url]').forEach(el => {
+      if (el.dataset.zoomBound) return;
+      el.dataset.zoomBound = '1';
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const url = el.dataset.zoomUrl;
+        if (!url) return;
+        openDocViewer([{ id: null, kind: 'plain', url, label: el.dataset.zoomLabel || 'معاينة الصورة', ownerName: '' }], 0);
+      });
+    });
+  }
   let searchText = '';
   let isLoading = false;
   let isBootstrapped = false;
   let activeMap = null;
+  let zonesMap = null;
   let fleetPollTimer = null;
   let dashboardSyncTimer = null;
+  let supportPollTimer = null;
+  let supportTypingIdleTimer = null;
+  let supportMediaRecorder = null;
+  let supportMediaStream = null;
+  let supportRecChunks = [];
+  let supportRecBlob = null;
+  let supportRecMime = 'audio/webm';
+  let supportRecTimer = null;
+  let supportRecSec = 0;
   let mapFilters = { driverMode: 'working', showZones: true, showBranches: true, showOrders: true };
 
   // Pro Document Viewer State
@@ -106,10 +151,13 @@
 
   const VIEW_TITLES = {
     overview: 'الرئيسية والطلبات',
-    dispatch: 'التعيين الفردي وتتبع المناديب',
-    map: 'الخريطة المباشرة والمناطق',
+    dispatch: 'التعيين الفردي وحساب المسافات',
+    map: 'الخريطة الحية للتتبع',
+    zones: 'المدن ومناطق التشغيل',
     couriers: 'المناديب والمستندات',
     partners: 'الشركاء والفروع',
+    'driver-support': 'دعم المناديب الفني',
+    'restaurant-support': 'دعم المطاعم الفني',
     apps: 'التطبيقات والموقع',
     system: 'الإدارة والنظام'
   };
@@ -178,6 +226,7 @@
         proofRetention: res.proofRetention || empty.proofRetention,
         notifications: res.notifications || [],
         zones: res.zones || [],
+        cities: res.cities || [],
         webApplications: res.webApplications || [],
         supportTickets: res.supportTickets || [],
         authUsers: res.authUsers || [],
@@ -277,7 +326,8 @@
   function startDashboardSync() {
     stopDashboardSync();
     dashboardSyncTimer = setInterval(() => {
-      if (document.hidden || isLoading || !isBootstrapped || currentView === 'map') return;
+      if (document.hidden || isLoading || !isBootstrapped) return;
+      if (currentView === 'map' || currentView === 'zones' || currentView === 'driver-support' || currentView === 'restaurant-support') return;
       if (document.querySelector('dialog[open]')) return;
       const ae = document.activeElement;
       if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.id !== 'global-search-input') return;
@@ -289,26 +339,45 @@
     if (fleetPollTimer) { clearInterval(fleetPollTimer); fleetPollTimer = null; }
   }
 
+  async function pollFleetOnce() {
+    if (currentView !== 'map' || document.hidden) return;
+    try {
+      const res = await window.SekkaApi.adminCall('fleet_live');
+      const liveMap = new Map((res.drivers || []).map(d => [d.id, d]));
+      state.drivers = state.drivers.map(d => {
+        const live = liveMap.get(d.id);
+        return live ? {
+          ...d,
+          availability_status: live.availability_status,
+          avatar_url: live.avatar_url || d.avatar_url,
+          personal_photo_url: live.personal_photo_url || d.personal_photo_url,
+          active_orders: live.active_orders || d.active_orders || [],
+          active_orders_count: live.active_orders_count ?? d.active_orders_count ?? 0,
+          radar_locked_by_limit: Boolean(live.radar_locked_by_limit),
+          location: live.location,
+          updated_at: live.updated_at
+        } : d;
+      });
+      if (Array.isArray(res.activeOrders)) {
+        const ordLiveMap = new Map(res.activeOrders.map(o => [o.id, o]));
+        state.orders = state.orders.map(o => ordLiveMap.has(o.id) ? { ...o, ...ordLiveMap.get(o.id) } : o);
+        res.activeOrders.forEach(o => { if (!state.orders.some(x => x.id === o.id)) state.orders.unshift(o); });
+      }
+      if (Array.isArray(res.branches)) state.branches = res.branches;
+      if (Array.isArray(res.zones)) state.zones = res.zones;
+      if (Array.isArray(res.cities)) state.cities = res.cities;
+      if (activeMap) activeMap.refresh(state);
+      setSyncIndicator(`بث مباشر ${new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`, 'live');
+      updateBadges();
+      const listEl = document.getElementById('live-fleet-list');
+      if (listEl) listEl.innerHTML = renderLiveFleetRowsHtml();
+      bindFleetRowButtons();
+    } catch (_) {}
+  }
+
   function startFleetPolling() {
     stopFleetPolling();
-    fleetPollTimer = setInterval(async () => {
-      if (currentView !== 'map' || document.hidden) return;
-      try {
-        const res = await window.SekkaApi.adminCall('fleet_live');
-        const locMap = new Map((res.drivers || []).map(d => [d.id, d]));
-        state.drivers = state.drivers.map(d => {
-          const live = locMap.get(d.id);
-          return live ? { ...d, availability_status: live.availability_status, location: live.location, updated_at: live.updated_at } : d;
-        });
-        if (Array.isArray(res.zones)) state.zones = res.zones;
-        if (activeMap) activeMap.refresh(state);
-        setSyncIndicator(`تحديث حي ${new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`, 'live');
-        updateBadges();
-        const listEl = document.getElementById('live-fleet-list');
-        if (listEl) listEl.innerHTML = renderLiveFleetRowsHtml();
-        bindFleetRowButtons();
-      } catch (_) {}
-    }, 10000);
+    fleetPollTimer = setInterval(pollFleetOnce, 4000);
   }
 
   // --- Official Google Access Gate ---
@@ -345,7 +414,10 @@
 
     stopFleetPolling();
     stopDashboardSync();
+    stopSupportPolling();
+    stopSupportVoiceRecording();
     if (activeMap) { activeMap.destroy(); activeMap = null; }
+    if (zonesMap) { zonesMap.destroy(); zonesMap = null; }
     isBootstrapped = false;
     dash.hidden = true;
     gate.hidden = false;
@@ -409,12 +481,17 @@
     const activeOrders = state.orders.filter(o => !['DELIVERED', 'COMPLETED', 'CANCELLED', 'RETURNED_TO_RESTAURANT'].includes(o.status)).length;
     const unassignedOrders = state.orders.filter(o => ['SEARCHING_FOR_DRIVER', 'SEARCHING_DRIVER'].includes(o.status) && !o.assigned_driver_id).length;
     const workingDrivers = state.drivers.filter(d => d.availability_status === 'online' || d.availability_status === 'busy').length;
+    const activeCities = (state.cities || []).filter(c => c.is_active).length;
     const pendingChanges = (state.driverChangeRequests || []).filter(c => c.status === 'PENDING_REVIEW').length;
     const pendingDrivers = state.drivers.filter(d => d.account_status === 'pending').length +
       pendingChanges +
       state.webApplications.filter(a => a.applicant_type === 'driver' && a.status === 'PENDING_REVIEW').length;
     const pendingPartners = state.restaurants.filter(r => r.verification_status === 'PENDING_REVIEW').length +
       state.webApplications.filter(a => a.applicant_type !== 'driver' && a.status === 'PENDING_REVIEW').length;
+    const drvUnread = (state.supportTickets || []).filter(t => t.participant_type !== 'restaurant' && (t.driver_id || !t.restaurant_id))
+      .reduce((s, t) => s + (Number(t.unread_count || 0) || (t.status !== 'resolved' && t.status !== 'closed' ? 1 : 0)), 0);
+    const restUnread = (state.supportTickets || []).filter(t => t.participant_type === 'restaurant' || (!t.driver_id && !!t.restaurant_id))
+      .reduce((s, t) => s + (Number(t.unread_count || 0) || (t.status !== 'resolved' && t.status !== 'closed' ? 1 : 0)), 0);
 
     const setB = (id, count) => {
       const el = document.getElementById(id);
@@ -425,8 +502,11 @@
     setB('badge-orders', activeOrders);
     setB('badge-dispatch', unassignedOrders);
     setB('badge-live-drivers', workingDrivers);
+    setB('badge-cities', activeCities);
     setB('badge-couriers', pendingDrivers);
     setB('badge-partners', pendingPartners);
+    setB('badge-driver-support', drvUnread);
+    setB('badge-restaurant-support', restUnread);
     setB('mob-badge-dispatch', unassignedOrders);
     setB('mob-badge-live', workingDrivers);
     setB('mob-badge-couriers', pendingDrivers);
@@ -438,6 +518,14 @@
     if (currentView === 'map' && view !== 'map') {
       stopFleetPolling();
       if (activeMap) { activeMap.destroy(); activeMap = null; }
+    }
+    if (currentView === 'zones' && view !== 'zones' && zonesMap) {
+      zonesMap.destroy();
+      zonesMap = null;
+    }
+    if ((currentView === 'driver-support' || currentView === 'restaurant-support') && view !== currentView) {
+      stopSupportPolling();
+      stopSupportVoiceRecording();
     }
     currentView = view;
     document.getElementById('dash-view-title').textContent = VIEW_TITLES[view];
@@ -672,11 +760,22 @@
       stopFleetPolling();
       if (activeMap) { activeMap.destroy(); activeMap = null; }
     }
+    if (currentView !== 'zones' && zonesMap) {
+      zonesMap.destroy();
+      zonesMap = null;
+    }
+    if (currentView !== 'driver-support' && currentView !== 'restaurant-support') {
+      stopSupportPolling();
+      stopSupportVoiceRecording();
+    }
     if (currentView === 'overview') return renderOverviewView(root);
     if (currentView === 'dispatch') return renderDispatchView(root);
     if (currentView === 'map') return renderMapView(root);
+    if (currentView === 'zones') return renderZonesView(root);
     if (currentView === 'couriers') return renderCouriersView(root);
     if (currentView === 'partners') return renderPartnersView(root);
+    if (currentView === 'driver-support') return renderSupportStudioView(root, 'driver');
+    if (currentView === 'restaurant-support') return renderSupportStudioView(root, 'restaurant');
     if (currentView === 'apps') return renderAppsView(root);
     if (currentView === 'system') return renderSystemView(root);
   }
@@ -1184,7 +1283,7 @@
       <article class="entity-card">
         <div class="entity-head">
           <div class="entity-title-row">
-            ${restLogoHtml(o.restaurant_logo_url, o.restaurant_name)}
+            ${restMediaPairHtml(o.restaurant_logo_url, o.restaurant_storefront_url, o.restaurant_name)}
             <div class="entity-meta">
               <strong>طلب ${esc(shortNum)} ${refNum ? `<span class="num" style="font-size:0.75rem;color:var(--primary);">(${esc(refNum)})</span>` : ''}</strong>
               <small>${esc(o.restaurant_name)} • ${fmtTime(o.created_at)}</small>
@@ -1195,7 +1294,10 @@
         <div class="entity-info-chips">
           <span class="info-chip">العميل: ${esc(o.customer_name || '—')}</span>
           ${o.customer_phone ? `<a class="info-chip" href="tel:${esc(o.customer_phone)}" dir="ltr" style="color:var(--primary);">${esc(o.customer_phone)}</a>` : ''}
-          <span class="info-chip">المندوب: ${esc(o.driver_name || 'غير مسند')}</span>
+          <span class="info-chip" style="display:inline-flex;align-items:center;gap:0.3rem;">
+            ${o.driver_avatar_url ? `<img src="${esc(o.driver_avatar_url)}" alt="" class="zoomable-media" data-zoom-url="${esc(o.driver_avatar_url)}" data-zoom-label="${esc(o.driver_name || 'مندوب')}" style="inline-size:20px;block-size:20px;border-radius:50%;object-fit:cover;">` : ''}
+            <span>المندوب: ${esc(o.driver_name || 'غير مسند')}</span>
+          </span>
           ${o.assigned_by_admin_email ? `<span class="info-chip" style="color:var(--primary);font-weight:800;">تعيين إداري تلقائي</span>` : ''}
           <span class="info-chip num">الفاتورة: ${Number(o.invoice_total || 0)} ج</span>
           <span class="info-chip num">التوصيل: ${Number(o.delivery_fee || 0)} ج</span>
@@ -1405,8 +1507,35 @@
   }
 
   // ============================================================================
-  // 1B. DEDICATED INDIVIDUAL COURIER DISPATCH & 3RD/4TH ORDER ASSIGNMENT CONTROL
+  // 1B. DEDICATED INDIVIDUAL COURIER DISPATCH + INDEPENDENT DISTANCE PER ORDER×COURIER
   // ============================================================================
+  function calcOrderCourierDist(order, driver) {
+    const pickLat = Number(order?.pickup_latitude);
+    const pickLng = Number(order?.pickup_longitude);
+    const custLat = Number(order?.customer_latitude);
+    const custLng = Number(order?.customer_longitude);
+    const drvLat = Number(driver?.location?.latitude);
+    const drvLng = Number(driver?.location?.longitude);
+    const hasDrv = driver?.location && Number.isFinite(drvLat) && Number.isFinite(drvLng);
+    const hasPick = Number.isFinite(pickLat) && Number.isFinite(pickLng);
+    const hasCust = Number.isFinite(custLat) && Number.isFinite(custLng);
+
+    const leg1Straight = (hasDrv && hasPick) ? window.SekkaMap.haversineKm(drvLat, drvLng, pickLat, pickLng) : null;
+    const leg2Straight = (hasPick && hasCust) ? window.SekkaMap.haversineKm(pickLat, pickLng, custLat, custLng) : null;
+    const directStraight = (hasDrv && hasCust && !hasPick) ? window.SekkaMap.haversineKm(drvLat, drvLng, custLat, custLng) : null;
+
+    const toRestKm = leg1Straight !== null ? window.SekkaMap.estimateRoadKm(leg1Straight) : null;
+    const toCustKm = leg2Straight !== null ? window.SekkaMap.estimateRoadKm(leg2Straight) : (Number(order?.distance_km) > 0 ? Number(order.distance_km) : null);
+    const fallbackTotal = directStraight !== null ? window.SekkaMap.estimateRoadKm(directStraight) : null;
+
+    const totalKm = (toRestKm !== null && toCustKm !== null)
+      ? +(toRestKm + toCustKm).toFixed(2)
+      : (toRestKm ?? toCustKm ?? fallbackTotal);
+    const etaMin = totalKm !== null ? window.SekkaMap.estimateEtaMin(totalKm) : null;
+    const toRestEta = toRestKm !== null ? window.SekkaMap.estimateEtaMin(toRestKm) : null;
+    return { toRestKm, toCustKm, totalKm, etaMin, toRestEta, hasDrvGps: hasDrv, hasPick, hasCust };
+  }
+
   function renderDispatchView(root) {
     const approvedDrivers = state.drivers.filter(d => d.account_status === 'approved');
     const unassignedOrders = state.orders.filter(o =>
@@ -1446,10 +1575,13 @@
       return true;
     });
 
-    const orderOptionLabel = (o) => {
+    const orderOptionLabelForDriver = (o, drv) => {
       const code = o.order_number ? `#${o.order_number}` : `#${o.id.slice(0, 6)}`;
       const suf = o.order_suffix_3 ? ` (${o.order_suffix_3})` : '';
-      return `${code}${suf} • ${o.restaurant_name} • ${Number(o.delivery_fee || 0)} ج • ${(o.detailed_address_ar || '').slice(0, 32)}`;
+      const dist = calcOrderCourierDist(o, drv);
+      const dTxt = dist.toRestKm !== null ? ` • للمطعم ${dist.toRestKm} كم` : '';
+      const tTxt = dist.totalKm !== null ? ` • إجمالي ${dist.totalKm} كم` : '';
+      return `${code}${suf} • ${o.restaurant_name}${dTxt}${tTxt} • ${Number(o.delivery_fee || 0)} ج`;
     };
 
     const loadPillHtml = (load) => {
@@ -1474,7 +1606,7 @@
         <div class="kpi-card purple">
           <span class="kpi-card-label">طلبات بانتظار التعيين</span>
           <strong class="kpi-card-val num">${unassignedOrders.length}</strong>
-          <span class="kpi-card-sub">جاهزة للإسناد الفوري لأي مندوب</span>
+          <span class="kpi-card-sub">بحساب المسافة المستقلة لكل مندوب</span>
         </div>
         <div class="kpi-card blue">
           <span class="kpi-card-label">طلبات إضافية معيّنة من الإدارة</span>
@@ -1486,48 +1618,78 @@
       <section class="panel" style="border-color:rgba(111,56,197,0.35);">
         <div class="panel-head">
           <div>
-            <h2>الطلبات المتاحة في الرادار الجاهزة للتعيين (${unassignedOrders.length})</h2>
-            <small style="color:var(--text-muted);">اختر أي طلب متاح وعيّنه فوراً لأي مندوب حتى لو معاه طلبين (طلب تالت أو رابع تلقائياً)</small>
+            <h2>الطلبات المتاحة في الرادار مع حساب المسافة المستقل لكل مندوب (${unassignedOrders.length})</h2>
+            <small style="color:var(--text-muted);">كل طلب يُحسب له مستقلّاً: المسافة من كل مندوب للمطعم + من المطعم للعميل + الوقت التقديري للوصول</small>
           </div>
           <button type="button" class="btn btn-sm btn-outline" id="dispatch-refresh-now">تحديث لحظي ↻</button>
         </div>
         ${unassignedOrders.length === 0
-          ? `<div class="empty-card" style="padding:1rem;"><strong>لا توجد طلبات منتظرة حالياً</strong><small>أي طلب جديد من سِكّة فود سيظهر هنا فوراً لتعيينه لأي مندوب.</small></div>`
+          ? `<div class="empty-card" style="padding:1rem;"><strong>لا توجد طلبات منتظرة حالياً</strong><small>أي طلب جديد من سِكّة فود سيظهر هنا فوراً مع أقرب المناديب ومسافة كل واحد بدقة.</small></div>`
           : `<div class="entity-grid">
-              ${unassignedOrders.map(o => `
-                <article class="entity-card">
-                  <div class="entity-head">
-                    <div class="entity-title-row">
-                      ${restLogoHtml(o.restaurant_logo_url, o.restaurant_name)}
-                      <div class="entity-meta">
-                        <strong>طلب #${esc(o.order_number || o.id.slice(0, 6))} ${o.order_reference_number ? `<span class="num" style="font-size:0.74rem;color:var(--primary);">(${esc(o.order_reference_number)})</span>` : ''}</strong>
-                        <small>${esc(o.restaurant_name)} • ${fmtTime(o.created_at)}</small>
+              ${unassignedOrders.map(o => {
+                const ranked = driversWithLoad.map(d => ({ d, dist: calcOrderCourierDist(o, d) }))
+                  .sort((a, b) => {
+                    const da = a.dist.toRestKm ?? a.dist.totalKm ?? 9999;
+                    const db = b.dist.toRestKm ?? b.dist.totalKm ?? 9999;
+                    return da - db;
+                  });
+                const restDist = calcOrderCourierDist(o, null);
+                return `
+                  <article class="entity-card">
+                    <div class="entity-head">
+                      <div class="entity-title-row">
+                        ${restMediaPairHtml(o.restaurant_logo_url, o.restaurant_storefront_url, o.restaurant_name)}
+                        <div class="entity-meta">
+                          <strong>طلب #${esc(o.order_number || o.id.slice(0, 6))} ${o.order_reference_number ? `<span class="num" style="font-size:0.74rem;color:var(--primary);">(${esc(o.order_reference_number)})</span>` : ''}</strong>
+                          <small>${esc(o.restaurant_name)} • ${fmtTime(o.created_at)}</small>
+                        </div>
                       </div>
+                      <span class="badge badge-orange">متاح بالرادار</span>
                     </div>
-                    <span class="badge badge-orange">متاح بالرادار</span>
-                  </div>
-                  <div class="entity-info-chips">
-                    <span class="info-chip">العميل: ${esc(o.customer_name || '—')}</span>
-                    <span class="info-chip num">التوصيل: ${Number(o.delivery_fee || 0)} ج</span>
-                    ${o.distance_km ? `<span class="info-chip num">${esc(o.distance_km)} كم</span>` : ''}
-                  </div>
-                  <div style="font-size:0.79rem;color:var(--text-muted);">${esc(o.detailed_address_ar || '—')}</div>
-                  <div style="display:flex;gap:0.4rem;flex-wrap:wrap;align-items:center;">
-                    <select class="select" data-quick-drv-for="${esc(o.id)}" style="flex:1;min-inline-size:170px;">
-                      <option value="">اختر المندوب للتعيين الفوري...</option>
-                      ${driversWithLoad.map(d => `<option value="${esc(d.id)}">${esc(d.full_name)} (#${esc(d.driver_code || '—')}) • ${d._load} نشط ${d._load >= 2 ? '— طلب ' + (d._load + 1) : ''}</option>`).join('')}
-                    </select>
-                    <button type="button" class="btn btn-sm btn-primary" data-quick-assign="${esc(o.id)}">تعيين الآن</button>
-                  </div>
-                </article>`).join('')}
+                    <div class="distance-chips-row">
+                      <span class="info-chip">العميل: ${esc(o.customer_name || '—')}</span>
+                      <span class="info-chip num">التوصيل: ${Number(o.delivery_fee || 0)} ج</span>
+                      ${restDist.toCustKm !== null ? `<span class="dist-chip purple num">المطعم ← العميل: ${restDist.toCustKm} كم</span>` : ''}
+                    </div>
+                    <div style="font-size:0.79rem;color:var(--text-muted);">${esc(o.detailed_address_ar || '—')}</div>
+
+                    <div class="dispatch-nearest-list" id="nearest-list-${esc(o.id)}">
+                      <strong style="font-size:0.75rem;color:var(--primary);">ترتيب المناديب حسب الأقرب لهذا الطلب:</strong>
+                      ${ranked.slice(0, 4).map(({ d, dist }) => `
+                        <div class="dispatch-nearest-row">
+                          <div style="display:flex;align-items:center;gap:0.4rem;">
+                            ${driverAvatarHtml(d.personal_photo_url || d.avatar_url, d.full_name, 'md', `الصورة الشخصية — ${d.full_name}`)}
+                            <div>
+                              <strong style="font-size:0.78rem;">${esc(d.full_name)}</strong>
+                              <small style="display:block;color:var(--text-muted);font-size:0.7rem;">${d._load} طلب نشط ${d._load >= 2 ? '• رادار مقفول' : ''}</small>
+                            </div>
+                          </div>
+                          <div class="distance-chips-row">
+                            ${dist.toRestKm !== null ? `<span class="dist-chip green num">للمطعم ${dist.toRestKm} كم</span>` : `<span class="dist-chip orange">بدون موقع</span>`}
+                            ${dist.totalKm !== null ? `<span class="dist-chip num">إجمالي ${dist.totalKm} كم • ${dist.etaMin} د</span>` : ''}
+                            <button type="button" class="btn btn-xs ${d._load >= 2 ? 'btn-orange' : 'btn-primary'}" data-quick-pair="${esc(o.id)}::${esc(d.id)}">${d._load >= 2 ? `إضافة ${d._load + 1}` : 'تعيين'}</button>
+                          </div>
+                        </div>`).join('')}
+                    </div>
+
+                    <div style="display:flex;gap:0.4rem;flex-wrap:wrap;align-items:center;">
+                      <select class="select" data-quick-drv-for="${esc(o.id)}" style="flex:1;min-inline-size:180px;">
+                        <option value="">اختر أي مندوب آخر للتعيين...</option>
+                        ${ranked.map(({ d, dist }) => `<option value="${esc(d.id)}">${esc(d.full_name)} • ${dist.toRestKm !== null ? dist.toRestKm + ' كم للمطعم' : 'بدون موقع'} • ${d._load} نشط ${d._load >= 2 ? '— طلب ' + (d._load + 1) : ''}</option>`).join('')}
+                      </select>
+                      <button type="button" class="btn btn-sm btn-outline" data-calc-osrm="${esc(o.id)}" title="حساب المسافة الفعلية عبر الشوارع">مسافة الشوارع</button>
+                      <button type="button" class="btn btn-sm btn-primary" data-quick-assign="${esc(o.id)}">تعيين الآن</button>
+                    </div>
+                  </article>`;
+              }).join('')}
             </div>`}
       </section>
 
       <section class="panel">
         <div class="panel-head">
           <div>
-            <h2>التتبع الفردي لكل مندوب وتعيين الطلبات الإضافية (${filteredDrivers.length})</h2>
-            <small style="color:var(--text-muted);">المندوب ممنوع ياخد أكتر من طلبين بنفسه من الرادار — من هنا تقدر تتابع كل مندوب فردياً وتضيفله الطلب الثالث أو الرابع تلقائياً</small>
+            <h2>التتبع الفردي لكل مندوب وتعيين الطلب الثالث والرابع (${filteredDrivers.length})</h2>
+            <small style="color:var(--text-muted);">اضغط صورة أي مندوب أو مطعم للتكبير • القوائم مرتّبة تلقائياً من الأقرب للمندوب</small>
           </div>
           <div class="subtabs-bar">
             <button type="button" class="subtab-pill ${tab === 'all' ? 'active' : ''}" data-dt="all">الكل <span class="subtab-count">${driversWithLoad.length}</span></button>
@@ -1539,12 +1701,17 @@
         <input type="search" class="input" id="dispatch-search-input" value="${esc(searchText)}" placeholder="ابحث باسم المندوب أو كوده السداسي أو رقم هاتفه...">
 
         ${filteredDrivers.length === 0
-          ? `<div class="empty-card"><strong>لا يوجد مناديب معتمدون مطابقون لهذا التصفية</strong></div>`
+          ? `<div class="empty-card"><strong>لا يوجد مناديب معتمدون مطابقون لهذه التصفية</strong></div>`
           : `<div class="entity-grid">
               ${filteredDrivers.map(d => {
-                const init = esc((d.full_name || 'د').trim().charAt(0).toUpperCase());
-                const av = d.avatar_url ? `<img src="${esc(d.avatar_url)}" alt="" class="entity-avatar">` : `<div class="entity-avatar">${init}</div>`;
+                const av = driverAvatarHtml(d.personal_photo_url || d.avatar_url, d.full_name, 'lg', `الصورة الشخصية — ${d.full_name}`);
                 const nextOrdNum = d._load + 1;
+                const sortedOrdersForDrv = [...unassignedOrders].sort((a, b) => {
+                  const da = calcOrderCourierDist(a, d).toRestKm ?? 9999;
+                  const db = calcOrderCourierDist(b, d).toRestKm ?? 9999;
+                  return da - db;
+                });
+                const accTxt = d.location && Number(d.location.accuracy_meters) > 0 ? ` • دقة ±${Math.round(Number(d.location.accuracy_meters))}م` : '';
                 return `
                   <article class="entity-card">
                     <div class="entity-head">
@@ -1560,11 +1727,11 @@
 
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:0.4rem;flex-wrap:wrap;">
                       ${loadPillHtml(d._load)}
-                      <small style="color:var(--text-muted);font-size:0.74rem;">${d.location ? 'آخر موقع: ' + fmtTime(d.location.updated_at) : 'لا يوجد موقع مباشر بعد'}</small>
+                      <small style="color:var(--text-muted);font-size:0.74rem;">${d.location ? 'آخر بث: ' + window.SekkaMap.formatAgo(d.location.updated_at) + accTxt : 'لا يوجد موقع مباشر بعد'}</small>
                     </div>
 
                     <div class="entity-info-chips">
-                      ${d.phone ? `<a class="info-chip" href="tel:${esc(d.phone)}" dir="ltr" style="color:var(--primary);">اتصال: ${esc(d.phone)}</a>` : ''}
+                      ${d.phone ? `<a class="info-chip" href="tel:${esc(d.phone)}" dir="ltr" style="color:#15803D;font-weight:800;">اتصال: ${esc(d.phone)}</a>` : ''}
                       ${d.vehicle_plate_number ? `<span class="info-chip">لوحة: ${esc(d.vehicle_plate_number)}</span>` : ''}
                       <button type="button" class="btn btn-xs btn-outline" data-dispatch-map="${esc(d.id)}">تتبع على الخريطة</button>
                     </div>
@@ -1573,24 +1740,28 @@
                       <strong style="font-size:0.78rem;color:var(--primary);">الطلبات النشطة حالياً مع المندوب (${d._load}):</strong>
                       ${d._load === 0
                         ? `<div style="font-size:0.78rem;color:var(--text-muted);padding:0.45rem 0.6rem;border-radius:var(--radius-sm);background:var(--surface-alt);">لا توجد طلبات نشطة معه حالياً — متاح لاستقبال طلبين من الرادار أو التعيين المباشر.</div>`
-                        : d._activeList.map((ord, idx) => `
-                            <div class="dispatch-order-row ${ord.assigned_by_admin_email ? 'admin-extra' : ''}">
-                              <div style="display:flex;align-items:center;gap:0.45rem;min-inline-size:0;flex:1;">
-                                ${restLogoHtml(ord.restaurant_logo_url, ord.restaurant_name)}
-                                <div style="min-inline-size:0;">
-                                  <div style="font-size:0.8rem;font-weight:800;">(${idx + 1}) طلب #${esc(ord.order_number || ord.id.slice(0, 6))} • ${esc(ord.restaurant_name)}</div>
-                                  <div style="font-size:0.73rem;color:var(--text-muted);">${esc(ord.detailed_address_ar || '')}</div>
-                                  <div style="display:flex;gap:0.35rem;flex-wrap:wrap;margin-top:0.2rem;">
-                                    ${statusBadge(ord.status, window.SEKKA_ORDER_STATUS_META)}
-                                    ${ord.assigned_by_admin_email ? `<span class="badge badge-purple">تعيين إداري تلقائي</span>` : ''}
+                        : d._activeList.map((ord, idx) => {
+                            const od = calcOrderCourierDist(ord, d);
+                            return `
+                              <div class="dispatch-order-row ${ord.assigned_by_admin_email ? 'admin-extra' : ''}">
+                                <div style="display:flex;align-items:center;gap:0.45rem;min-inline-size:0;flex:1;">
+                                  ${restLogoHtml(ord.restaurant_logo_url, ord.restaurant_name, true)}
+                                  <div style="min-inline-size:0;">
+                                    <div style="font-size:0.8rem;font-weight:800;">(${idx + 1}) طلب #${esc(ord.order_number || ord.id.slice(0, 6))} • ${esc(ord.restaurant_name)}</div>
+                                    <div style="font-size:0.73rem;color:var(--text-muted);">${esc(ord.detailed_address_ar || '')}</div>
+                                    <div style="display:flex;gap:0.35rem;flex-wrap:wrap;margin-top:0.2rem;">
+                                      ${statusBadge(ord.status, window.SEKKA_ORDER_STATUS_META)}
+                                      ${od.totalKm !== null ? `<span class="dist-chip purple num">${od.totalKm} كم • ${od.etaMin} د</span>` : ''}
+                                      ${ord.assigned_by_admin_email ? `<span class="badge badge-purple">تعيين إداري تلقائي</span>` : ''}
+                                    </div>
                                   </div>
                                 </div>
-                              </div>
-                              <div style="display:flex;gap:0.3rem;">
-                                <button type="button" class="btn btn-xs btn-outline" data-open-order="${esc(ord.id)}">تفاصيل</button>
-                                ${PRE_PICKUP_SET.has(ord.status) ? `<button type="button" class="btn btn-xs btn-orange" data-unassign-ord="${esc(ord.id)}">فك إسناد</button>` : ''}
-                              </div>
-                            </div>`).join('')}
+                                <div style="display:flex;gap:0.3rem;">
+                                  <button type="button" class="btn btn-xs btn-outline" data-open-order="${esc(ord.id)}">تفاصيل</button>
+                                  ${PRE_PICKUP_SET.has(ord.status) ? `<button type="button" class="btn btn-xs btn-orange" data-unassign-ord="${esc(ord.id)}">فك إسناد</button>` : ''}
+                                </div>
+                              </div>`;
+                          }).join('')}
                     </div>
 
                     <div class="dispatch-assign-box">
@@ -1601,8 +1772,8 @@
                         ? `<small style="color:var(--text-muted);">لا توجد طلبات متاحة في الرادار للتعيين حالياً.</small>`
                         : `
                           <select class="select" data-drv-order-select="${esc(d.id)}">
-                            <option value="">— اختر الطلب المراد تعيينه للمندوب —</option>
-                            ${unassignedOrders.map(o => `<option value="${esc(o.id)}">${esc(orderOptionLabel(o))}</option>`).join('')}
+                            <option value="">— اختر الطلب (مرتّب حسب الأقرب للمندوب) —</option>
+                            ${sortedOrdersForDrv.map(o => `<option value="${esc(o.id)}">${esc(orderOptionLabelForDriver(o, d))}</option>`).join('')}
                           </select>
                           <div class="dispatch-preview-box" id="drv-ord-prev-${esc(d.id)}" hidden></div>
                           <input type="text" class="input" data-drv-note="${esc(d.id)}" placeholder="ملاحظة للمندوب (اختياري) مثلاً: طلب رقم ${nextOrdNum} بناءً على الاتصال الهاتفي">
@@ -1615,6 +1786,7 @@
             </div>`}
       </section>`;
 
+    bindZoomableMedia(root);
     root.querySelector('#dispatch-refresh-now')?.addEventListener('click', () => loadLiveBootstrap());
     root.querySelectorAll('[data-dt]').forEach(b => b.addEventListener('click', () => { subTab.dispatch = b.dataset.dt; renderDispatchView(root); }));
     root.querySelector('#dispatch-search-input')?.addEventListener('input', (e) => { searchText = e.target.value; renderDispatchView(root); });
@@ -1627,23 +1799,62 @@
       await runAction('order_assign_driver', { orderId: oid, driverId: null, note: 'فك إسناد من شاشة التعيين الفردي' }, 'تم فك الإسناد وإعادة الطلب للرادار ✓', { triggerEl: btn });
     }));
 
-    // Live preview of selected order inside courier card
+    root.querySelectorAll('[data-quick-pair]').forEach(btn => btn.addEventListener('click', async () => {
+      const [orderId, driverId] = btn.dataset.quickPair.split('::');
+      await runAction('order_assign_driver', { orderId, driverId, note: 'تعيين سريع بحسب أقرب مسافة' }, 'تم تعيين الطلب على المندوب تلقائياً ✓', { triggerEl: btn });
+    }));
+
+    root.querySelectorAll('[data-calc-osrm]').forEach(btn => btn.addEventListener('click', async () => {
+      const oid = btn.dataset.calcOsrm;
+      const ord = unassignedOrders.find(x => x.id === oid);
+      if (!ord) return;
+      btn.disabled = true;
+      btn.textContent = 'جاري الحساب...';
+      let found = 0;
+      for (const drv of driversWithLoad.slice(0, 4)) {
+        if (!drv.location || !Number.isFinite(Number(ord.pickup_latitude))) continue;
+        const leg1 = await window.SekkaMap.fetchOsrmDistanceKm(drv.location.latitude, drv.location.longitude, ord.pickup_latitude, ord.pickup_longitude);
+        const leg2 = Number.isFinite(Number(ord.customer_latitude))
+          ? await window.SekkaMap.fetchOsrmDistanceKm(ord.pickup_latitude, ord.pickup_longitude, ord.customer_latitude, ord.customer_longitude)
+          : null;
+        if (leg1) {
+          found++;
+          const totalKm = leg2 ? +(leg1.km + leg2.km).toFixed(2) : leg1.km;
+          const totalMin = leg2 ? leg1.min + leg2.min : leg1.min;
+          const box = root.querySelector(`#nearest-list-${CSS.escape(oid)}`);
+          if (box) {
+            const note = document.createElement('div');
+            note.style.cssText = 'font-size:0.74rem;color:#15803D;font-weight:700;padding:0.25rem 0.5rem;background:rgba(22,163,74,0.08);border-radius:8px;';
+            note.textContent = `${drv.full_name}: مسافة طريق فعلية للمطعم ${leg1.km} كم (${leg1.min} د)${leg2 ? ` • للعميل ${leg2.km} كم • الإجمالي ${totalKm} كم (${totalMin} د)` : ''}`;
+            box.appendChild(note);
+          }
+        }
+      }
+      btn.disabled = false;
+      btn.textContent = 'مسافة الشوارع';
+      toast(found ? `تم حساب مسافات الطرق الفعلية لـ ${found} مندوب ✓` : 'لا توجد إحداثيات كافية لحساب طريق فعلي بعد', found ? 'success' : 'orange');
+    }));
+
     root.querySelectorAll('[data-drv-order-select]').forEach(sel => {
       sel.addEventListener('change', () => {
         const drvId = sel.dataset.drvOrderSelect;
         const prev = document.getElementById(`drv-ord-prev-${drvId}`);
         if (!prev) return;
         const ord = unassignedOrders.find(x => x.id === sel.value);
+        const drv = driversWithLoad.find(x => x.id === drvId);
         if (!ord) { prev.hidden = true; prev.innerHTML = ''; return; }
+        const dist = calcOrderCourierDist(ord, drv);
         prev.hidden = false;
         prev.innerHTML = `
           <strong>الطلب المختار: #${esc(ord.order_number || ord.id.slice(0, 6))} — ${esc(ord.restaurant_name)}</strong><br>
           العميل: ${esc(ord.customer_name || '—')} • العنوان: ${esc(ord.detailed_address_ar || '—')}<br>
+          ${dist.toRestKm !== null ? `المسافة من المندوب للمطعم: <b class="num">${dist.toRestKm} كم</b> • ` : ''}
+          ${dist.toCustKm !== null ? `من المطعم للعميل: <b class="num">${dist.toCustKm} كم</b> • ` : ''}
+          ${dist.totalKm !== null ? `الإجمالي: <b class="num">${dist.totalKm} كم (~${dist.etaMin} د)</b><br>` : ''}
           الفاتورة: <span class="num">${Number(ord.invoice_total || 0)} ج</span> • التوصيل: <span class="num">${Number(ord.delivery_fee || 0)} ج</span>`;
       });
     });
 
-    // Assign from individual courier card
     root.querySelectorAll('[data-drv-assign-btn]').forEach(btn => {
       btn.addEventListener('click', async () => {
         const drvId = btn.dataset.drvAssignBtn;
@@ -1656,7 +1867,6 @@
       });
     });
 
-    // Quick assign from top waiting orders board
     root.querySelectorAll('[data-quick-assign]').forEach(btn => {
       btn.addEventListener('click', async () => {
         const orderId = btn.dataset.quickAssign;
@@ -1668,8 +1878,61 @@
     });
   }
 
+  // Quick Assign Modal triggered directly from Live Map marker or fleet row
+  function openQuickAssignModalForDriver(driverId) {
+    const drv = state.drivers.find(d => d.id === driverId);
+    if (!drv) return;
+    const unassigned = state.orders.filter(o =>
+      ['SEARCHING_FOR_DRIVER', 'SEARCHING_DRIVER'].includes(o.status) && !o.assigned_driver_id
+    ).sort((a, b) => (calcOrderCourierDist(a, drv).toRestKm ?? 9999) - (calcOrderCourierDist(b, drv).toRestKm ?? 9999));
+    const load = Number(drv.active_orders_count || (drv.active_orders || []).length || 0);
+    document.getElementById('dm-title').textContent = `تعيين طلب سريع للمندوب: ${drv.full_name} (الطلب رقم ${load + 1})`;
+    document.getElementById('dm-body').innerHTML = `
+      <div style="display:flex;align-items:center;gap:0.7rem;padding-bottom:0.5rem;border-bottom:1px solid var(--border);">
+        ${driverAvatarHtml(drv.personal_photo_url || drv.avatar_url, drv.full_name, 'lg', drv.full_name)}
+        <div>
+          <strong>${esc(drv.full_name)}</strong>
+          <div style="font-size:0.78rem;color:var(--text-muted);">معه حالياً ${load} طلب نشط ${load >= 2 ? '• تجاوز حد الرادار وتعيين إداري تلقائي' : ''}</div>
+        </div>
+      </div>
+      ${unassigned.length === 0
+        ? `<div class="empty-card"><strong>لا توجد طلبات متاحة بالرادار حالياً</strong><small>بمجرد نزول طلب من سِكّة فود يمكنك إسناده فوراً من هنا.</small></div>`
+        : `<div style="display:grid;gap:0.55rem;">
+            ${unassigned.map(o => {
+              const dist = calcOrderCourierDist(o, drv);
+              return `
+                <div class="dispatch-order-row">
+                  <div style="display:flex;align-items:center;gap:0.5rem;flex:1;min-inline-size:0;">
+                    ${restLogoHtml(o.restaurant_logo_url, o.restaurant_name, true)}
+                    <div>
+                      <strong>#${esc(o.order_number || o.id.slice(0, 6))} — ${esc(o.restaurant_name)}</strong>
+                      <div style="font-size:0.74rem;color:var(--text-muted);">${esc(o.detailed_address_ar || '')}</div>
+                      <div class="distance-chips-row" style="margin-top:0.2rem;">
+                        ${dist.toRestKm !== null ? `<span class="dist-chip green num">للمطعم ${dist.toRestKm} كم</span>` : ''}
+                        ${dist.totalKm !== null ? `<span class="dist-chip purple num">إجمالي ${dist.totalKm} كم • ${dist.etaMin} د</span>` : ''}
+                        <span class="info-chip num">${Number(o.delivery_fee || 0)} ج</span>
+                      </div>
+                    </div>
+                  </div>
+                  <button type="button" class="btn btn-sm ${load >= 2 ? 'btn-orange' : 'btn-primary'}" data-qa-ord="${esc(o.id)}">تعيين الطلب ${load + 1} ✓</button>
+                </div>`;
+            }).join('')}
+          </div>`}`;
+    document.getElementById('dm-body').querySelectorAll('[data-qa-ord]').forEach(b => b.addEventListener('click', async () => {
+      const ok = await runAction('order_assign_driver', { orderId: b.dataset.qaOrd, driverId, note: `تعيين سريع من الخريطة (طلب ${load + 1})` }, 'تم تعيين الطلب على المندوب تلقائياً ✓', { triggerEl: b });
+      if (ok) document.getElementById('detail-modal').close();
+    }));
+    document.getElementById('detail-modal').showModal();
+  }
+
+  window.__sekkaQuickAssignDriver = openQuickAssignModalForDriver;
+  window.__sekkaZoomAvatar = (name, url) => {
+    if (!url) return;
+    openDocViewer([{ id: null, kind: 'plain', url, label: name || 'صورة مكبّرة', ownerName: name || '' }], 0);
+  };
+
   // ============================================================================
-  // 2. LIVE DELIVERY TRACKING MAP & OPERATING ZONES
+  // 2. LIVE DELIVERY TRACKING MAP (High Precision 4s Polling, No Flicker)
   // ============================================================================
   function renderLiveFleetRowsHtml() {
     const sorted = [...state.drivers].sort((a, b) => {
@@ -1680,34 +1943,47 @@
     return sorted.map(d => {
       const hasGps = d.location && Number.isFinite(Number(d.location.latitude));
       const dotCls = d.availability_status === 'online' ? '' : d.availability_status === 'busy' ? 'busy' : 'off';
+      const acc = hasGps && Number(d.location.accuracy_meters) > 0 ? ` • ±${Math.round(Number(d.location.accuracy_meters))}م` : '';
+      const spd = hasGps && Number(d.location.speed_mps) > 0 ? ` • ${Math.round(Number(d.location.speed_mps) * 3.6)} كم/س` : '';
+      const load = Number(d.active_orders_count || (d.active_orders || []).length || 0);
       return `
         <div class="fleet-row">
-          <div style="min-inline-size:0;display:grid;gap:0.15rem;">
-            <div style="display:flex;align-items:center;gap:0.4rem;">
-              <span class="live-dot ${dotCls}"></span>
-              <strong style="font-size:0.86rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(d.full_name)}</strong>
+          <div style="display:flex;align-items:center;gap:0.55rem;min-inline-size:0;flex:1;">
+            ${driverAvatarHtml(d.personal_photo_url || d.avatar_url, d.full_name, 'md', `الصورة الشخصية — ${d.full_name}`)}
+            <div style="min-inline-size:0;display:grid;gap:0.12rem;">
+              <div style="display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;">
+                <span class="live-dot ${dotCls}"></span>
+                <strong style="font-size:0.84rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(d.full_name)}</strong>
+                ${load > 0 ? `<span class="badge ${load >= 2 ? 'badge-orange' : 'badge-purple'}" style="font-size:0.64rem;">${load} طلب</span>` : ''}
+              </div>
+              <small style="font-size:0.72rem;color:var(--text-muted);">
+                ${hasGps ? `${window.SekkaMap.formatAgo(d.location.updated_at)}${acc}${spd}` : 'في انتظار إشارة الموقع من التطبيق'}
+              </small>
             </div>
-            <small style="font-size:0.74rem;color:var(--text-muted);">
-              ${availBadge(d.availability_status)} • ${hasGps ? `GPS ${fmtTime(d.location.updated_at)}` : 'لا يوجد موقع GPS بعد'}
-            </small>
           </div>
-          <div style="display:flex;gap:0.32rem;flex-shrink:0;">
+          <div style="display:flex;gap:0.28rem;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;">
             ${hasGps ? `<button type="button" class="btn btn-xs btn-primary" data-track-drv="${esc(d.id)}">تتبع</button>` : ''}
-            ${d.phone ? `<a class="btn btn-xs btn-outline" href="tel:${esc(d.phone)}">اتصال</a>` : ''}
+            <button type="button" class="btn btn-xs ${load >= 2 ? 'btn-orange' : 'btn-outline'}" data-map-qa="${esc(d.id)}">${load >= 2 ? `+${load + 1}` : '+ طلب'}</button>
+            ${d.phone ? `<a class="btn btn-xs btn-success" href="tel:${esc(d.phone)}">اتصال</a>` : ''}
           </div>
         </div>`;
     }).join('');
   }
 
   function bindFleetRowButtons() {
+    const listEl = document.getElementById('live-fleet-list');
+    if (listEl) bindZoomableMedia(listEl);
     document.querySelectorAll('[data-track-drv]').forEach(btn => {
       btn.addEventListener('click', () => {
         const d = state.drivers.find(x => x.id === btn.dataset.trackDrv);
         if (d?.location && activeMap) {
-          activeMap.focusPoint(d.location.latitude, d.location.longitude);
-          toast(`تم تحديد موقع ${d.full_name} على الخريطة`);
+          activeMap.focusPoint(d.location.latitude, d.location.longitude, 17);
+          toast(`تم تحديد موقع ${d.full_name} على الخريطة بدقة عالية`);
         }
       });
+    });
+    document.querySelectorAll('[data-map-qa]').forEach(btn => {
+      btn.addEventListener('click', () => openQuickAssignModalForDriver(btn.dataset.mapQa));
     });
   }
 
@@ -1720,12 +1996,12 @@
       <section class="panel">
         <div class="panel-head">
           <div>
-            <h2>خريطة متابعة الدليفري المباشرة (${workingCount} شغال الآن)</h2>
-            <small style="color:var(--text-muted);">تحديث تلقائي كل 10 ثوانٍ • ${withGpsCount} لديهم GPS • ${busyCount} في توصيل</small>
+            <h2>خريطة التتبع اللحظي الدقيق للمناديب (${workingCount} شغال الآن)</h2>
+            <small style="color:var(--text-muted);">بث حي كل ٤ ثوانٍ بدون وميض • دوائر دقة الإشارة والسرعة واتجاه الحركة • ${withGpsCount} بإشارة موقع • ${busyCount} في توصيل</small>
           </div>
           <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
             <button type="button" class="btn btn-sm btn-outline" id="map-fit-btn">توسيط الخريطة</button>
-            <button type="button" class="btn btn-sm btn-orange" id="start-draw-zone-btn">+ رسم منطقة تشغيل</button>
+            <button type="button" class="btn btn-sm btn-primary" id="map-open-zones-btn">المدن ومناطق التشغيل ↗</button>
           </div>
         </div>
 
@@ -1735,75 +2011,28 @@
           <button type="button" class="subtab-pill ${mapFilters.driverMode === 'all' ? 'active' : ''}" data-dm="all">كل المناديب (${state.drivers.length})</button>
           <button type="button" class="subtab-pill ${mapFilters.showBranches ? 'active' : ''}" id="tog-branches">المطاعم</button>
           <button type="button" class="subtab-pill ${mapFilters.showOrders ? 'active' : ''}" id="tog-orders">الطلبات</button>
-          <button type="button" class="subtab-pill ${mapFilters.showZones ? 'active' : ''}" id="tog-zones">المناطق</button>
+          <button type="button" class="subtab-pill ${mapFilters.showZones ? 'active' : ''}" id="tog-zones">حدود المناطق</button>
         </div>
-
-        <form id="zone-draw-bar" hidden style="display:grid;gap:0.6rem;padding:0.8rem;border-radius:var(--radius-md);background:var(--surface-alt);border:1.5px solid var(--brand-orange);">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.4rem;">
-            <strong style="font-size:0.88rem;color:var(--brand-orange-dark);">اضغط على الخريطة لرسم حدود المنطقة (3 نقاط على الأقل)</strong>
-            <span class="badge badge-orange" id="draw-stats-badge">0 نقطة • 0 كم²</span>
-          </div>
-          <div class="form-grid-2">
-            <input class="input" id="zd-name" required placeholder="اسم المنطقة (مثلاً: مدينة نصر / المعادي)">
-            <div style="display:flex;gap:0.4rem;">
-              <input class="input" id="zd-city" value="القاهرة" placeholder="المدينة / المحافظة">
-              <input type="color" id="zd-color" value="#673B91" style="inline-size:48px;block-size:42px;border-radius:8px;border:1px solid var(--border);cursor:pointer;">
-            </div>
-          </div>
-          <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm btn-outline" id="zd-undo">تراجع عن نقطة</button>
-            <button type="button" class="btn btn-sm btn-danger" id="zd-cancel">إلغاء الرسم</button>
-            <button type="submit" class="btn btn-sm btn-success" id="zd-save-btn" style="margin-inline-start:auto;">حفظ المنطقة ✓</button>
-          </div>
-        </form>
 
         <div class="map-layout">
           <div id="live-ops-map" class="map-frame-box"></div>
           <div class="panel" style="padding:0.8rem;">
-            <h3 style="font-size:0.9rem;">متابعة المناديب الآن (${state.drivers.length})</h3>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;">
+              <h3 style="font-size:0.9rem;">الأسطول الآن (${state.drivers.length})</h3>
+              <button type="button" class="btn btn-xs btn-outline" id="fleet-refresh-now">تحديث ↻</button>
+            </div>
             <div class="fleet-list" id="live-fleet-list">${renderLiveFleetRowsHtml()}</div>
           </div>
         </div>
-      </section>
-
-      <section class="panel">
-        <div class="panel-head"><h2>مناطق التشغيل المرسومة (${state.zones.length})</h2></div>
-        ${state.zones.length === 0
-          ? `<div class="empty-card"><strong>لا توجد مناطق مرسومة بعد</strong><small>اضغط «+ رسم منطقة تشغيل» بالأعلى وحدد النقاط على الخريطة لحفظها وتشغيل التطبيقات بداخلها.</small></div>`
-          : `<div class="entity-grid">${state.zones.map(z => `
-              <article class="entity-card">
-                <div class="entity-head">
-                  <div class="entity-title-row">
-                    <span style="inline-size:14px;block-size:14px;border-radius:4px;background:${esc(z.color || '#673B91')};display:inline-block;"></span>
-                    <div class="entity-meta">
-                      <strong>${esc(z.name_ar)}</strong>
-                      <small>${esc(z.city_ar || '')} • ${Number(z.area_km2 || 0).toFixed(2)} كم²</small>
-                    </div>
-                  </div>
-                  <span class="badge ${z.is_active ? 'badge-green' : 'badge-red'}">${z.is_active ? 'نشطة' : 'متوقفة'}</span>
-                </div>
-                <div style="display:grid;gap:0.45rem;font-size:0.83rem;">
-                  <label style="display:flex;justify-content:space-between;align-items:center;"><span>تشغيل المنطقة بالكامل</span><label class="switch"><input type="checkbox" data-z-tog="is_active" data-zid="${esc(z.id)}" ${z.is_active ? 'checked' : ''}><span class="switch-track"></span></label></label>
-                  <label style="display:flex;justify-content:space-between;align-items:center;"><span>سِكّة مطاعم وفود بالمنطقة</span><label class="switch"><input type="checkbox" data-z-tog="restaurants_enabled" data-zid="${esc(z.id)}" ${z.restaurants_enabled ? 'checked' : ''}><span class="switch-track"></span></label></label>
-                  <label style="display:flex;justify-content:space-between;align-items:center;"><span>تطبيق المندوب بالمنطقة</span><label class="switch"><input type="checkbox" data-z-tog="delivery_enabled" data-zid="${esc(z.id)}" ${z.delivery_enabled ? 'checked' : ''}><span class="switch-track"></span></label></label>
-                </div>
-                <div class="entity-actions">
-                  <button type="button" class="btn btn-sm btn-outline" data-focus-zone="${esc(z.id)}">عرض على الخريطة</button>
-                  <button type="button" class="btn btn-sm btn-danger" data-del-zone="${esc(z.id)}">حذف</button>
-                </div>
-              </article>`).join('')}</div>`}
       </section>`;
 
-    activeMap = await window.SekkaMap.mountZonesMap(document.getElementById('live-ops-map'), state, {
-      onDraftChange(count, area) {
-        const b = document.getElementById('draw-stats-badge');
-        if (b) b.textContent = `${count} نقطة • ${area.toFixed(2)} كم²`;
-      }
-    });
+    activeMap = await window.SekkaMap.mountZonesMap(document.getElementById('live-ops-map'), state);
     if (activeMap) activeMap.setFilters(mapFilters);
     bindFleetRowButtons();
     startFleetPolling();
 
+    root.querySelector('#map-open-zones-btn')?.addEventListener('click', () => navigateView('zones'));
+    root.querySelector('#fleet-refresh-now')?.addEventListener('click', () => pollFleetOnce());
     root.querySelectorAll('[data-dm]').forEach(btn => btn.addEventListener('click', () => {
       mapFilters.driverMode = btn.dataset.dm;
       root.querySelectorAll('[data-dm]').forEach(x => x.classList.toggle('active', x.dataset.dm === mapFilters.driverMode));
@@ -1813,43 +2042,355 @@
     root.querySelector('#tog-orders')?.addEventListener('click', (e) => { mapFilters.showOrders = !mapFilters.showOrders; e.currentTarget.classList.toggle('active', mapFilters.showOrders); activeMap?.setFilters(mapFilters); });
     root.querySelector('#tog-zones')?.addEventListener('click', (e) => { mapFilters.showZones = !mapFilters.showZones; e.currentTarget.classList.toggle('active', mapFilters.showZones); activeMap?.setFilters(mapFilters); });
     root.querySelector('#map-fit-btn')?.addEventListener('click', () => activeMap?.fitAll());
+  }
 
-    const drawBar = document.getElementById('zone-draw-bar');
-    root.querySelector('#start-draw-zone-btn')?.addEventListener('click', () => {
-      drawBar.hidden = false; activeMap?.startDrawing();
-      toast('اضغط على الخريطة لتحديد نقاط حدود المنطقة');
-    });
-    root.querySelector('#zd-undo')?.addEventListener('click', () => activeMap?.undoPoint());
-    root.querySelector('#zd-cancel')?.addEventListener('click', () => { activeMap?.cancelDrawing(); drawBar.hidden = true; });
-    drawBar?.addEventListener('submit', async (e) => {
+  // ============================================================================
+  // 2B. DEDICATED OPERATING CITIES & ZONES STUDIO (Cairo, Giza & Custom Areas)
+  // ============================================================================
+  function openAddCityModal() {
+    document.getElementById('dm-title').textContent = 'إضافة مدينة أو مكان عمل جديد';
+    document.getElementById('dm-body').innerHTML = `
+      <form id="add-city-form" style="display:grid;gap:0.7rem;">
+        <div class="form-grid-2">
+          <div class="field"><label>اسم المدينة / الحي / المنطقة</label><input class="input" id="nc-name" required placeholder="مثال: الشروق / التجمع الخامس / حدائق الأهرام"></div>
+          <div class="field"><label>المحافظة</label>
+            <select class="select" id="nc-gov">
+              <option value="القاهرة">القاهرة</option>
+              <option value="الجيزة">الجيزة</option>
+              <option value="القليوبية">القليوبية</option>
+              <option value="الإسكندرية">الإسكندرية</option>
+              <option value="محافظة أخرى">محافظة أخرى</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label>حدد مركز المدينة على الخريطة (اسحب الدبوس أو اضغط المكان)</label>
+          <div id="nc-picker-map" style="block-size:240px;border-radius:12px;border:1px solid var(--border);overflow:hidden;"></div>
+        </div>
+        <div class="form-grid-2">
+          <div class="field"><label>خط العرض</label><input class="input num" id="nc-lat" dir="ltr" value="30.0444" required></div>
+          <div class="field"><label>خط الطول</label><input class="input num" id="nc-lng" dir="ltr" value="31.2357" required></div>
+        </div>
+        <div style="display:flex;gap:1rem;flex-wrap:wrap;font-size:0.84rem;">
+          <label style="display:flex;align-items:center;gap:0.4rem;"><input type="checkbox" id="nc-active" checked> تفعيل التشغيل فوراً</label>
+          <label style="display:flex;align-items:center;gap:0.4rem;"><input type="checkbox" id="nc-rest" checked> سِكّة مطاعم</label>
+          <label style="display:flex;align-items:center;gap:0.4rem;"><input type="checkbox" id="nc-drv" checked> تطبيق المناديب</label>
+        </div>
+        <button type="submit" class="btn btn-primary" id="nc-save-btn">حفظ مكان العمل الجديد ✓</button>
+      </form>`;
+    let picker = null;
+    window.SekkaMap.mountLocationPicker(document.getElementById('nc-picker-map'), 30.0444, 31.2357, (lat, lng) => {
+      document.getElementById('nc-lat').value = String(lat);
+      document.getElementById('nc-lng').value = String(lng);
+    }).then(p => { picker = p; });
+    const dlg = document.getElementById('detail-modal');
+    dlg.addEventListener('close', () => { picker?.destroy(); }, { once: true });
+    document.getElementById('add-city-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const pts = activeMap?.getDraftPoints() || [];
-      if (pts.length < 3) return toast('حدد 3 نقاط على الأقل على الخريطة', 'orange');
+      const ok = await runAction('city_create', {
+        name_ar: document.getElementById('nc-name').value.trim(),
+        governorate_ar: document.getElementById('nc-gov').value,
+        center_lat: Number(document.getElementById('nc-lat').value) || 30.0444,
+        center_lng: Number(document.getElementById('nc-lng').value) || 31.2357,
+        default_zoom: 13,
+        is_active: document.getElementById('nc-active').checked,
+        restaurants_enabled: document.getElementById('nc-rest').checked,
+        delivery_enabled: document.getElementById('nc-drv').checked
+      }, 'تم إضافة مدينة العمل الجديدة وربطها بالتطبيق فوراً ✓', {
+        triggerEl: document.getElementById('nc-save-btn'),
+        optimisticFn: (res) => { if (res.city) state.cities.push(res.city); }
+      });
+      if (ok) dlg.close();
+    });
+    dlg.showModal();
+  }
+
+  async function renderZonesView(root) {
+    const cities = state.cities || [];
+    const govFilter = subTab.zonesGov || 'ALL';
+    const filteredCities = cities.filter(c => {
+      if (govFilter === 'ALL') return true;
+      return c.governorate_ar === govFilter;
+    });
+    const activeCitiesCount = cities.filter(c => c.is_active).length;
+    const cairoCount = cities.filter(c => c.governorate_ar === 'القاهرة').length;
+    const gizaCount = cities.filter(c => c.governorate_ar === 'الجيزة').length;
+    const activeZonesCount = state.zones.filter(z => z.is_active).length;
+
+    root.innerHTML = `
+      <section class="kpi-strip">
+        <div class="kpi-card green"><span class="kpi-card-label">مدن نشطة للتشغيل</span><strong class="kpi-card-val num">${activeCitiesCount}</strong><span class="kpi-card-sub">من ${cities.length} مدينة مضافة</span></div>
+        <div class="kpi-card purple"><span class="kpi-card-label">مناطق القاهرة</span><strong class="kpi-card-val num">${cairoCount}</strong><span class="kpi-card-sub">جاهزة للتفعيل والرسم</span></div>
+        <div class="kpi-card orange"><span class="kpi-card-label">مناطق الجيزة</span><strong class="kpi-card-val num">${gizaCount}</strong><span class="kpi-card-sub">جاهزة للتفعيل والرسم</span></div>
+        <div class="kpi-card blue"><span class="kpi-card-label">حدود مناطق مرسومة</span><strong class="kpi-card-val num">${activeZonesCount}</strong><span class="kpi-card-sub">مرتبطة بتطبيق المناديب</span></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>رسم وتحديد مناطق العمل على الخريطة (مربوطة مباشرة بتطبيق المناديب)</h2>
+            <small style="color:var(--text-muted);">اختر مدينة من القائمة للانتقال إليها فوراً، ثم ارسم الحدود بالنقاط (مع إمكانية سحب أي نقطة) أو أنشئ نطاقاً دائرياً سريعاً</small>
+          </div>
+          <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-primary" id="add-city-btn">+ إضافة مدينة / مكان عمل</button>
+            <button type="button" class="btn btn-sm btn-orange" id="z-start-draw-btn">+ رسم منطقة بالنقاط</button>
+            <button type="button" class="btn btn-sm btn-outline" id="z-circle-helper-btn">نطاق دائري سريع</button>
+          </div>
+        </div>
+
+        <form id="z-draw-panel" hidden style="display:grid;gap:0.65rem;padding:0.85rem;border-radius:var(--radius-md);background:var(--surface-alt);border:1.5px solid var(--brand-orange);">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.4rem;">
+            <strong style="font-size:0.9rem;color:var(--brand-orange-dark);">اضغط على الخريطة لتحديد نقاط حدود المنطقة (واسحب أي نقطة للتعديل السلس)</strong>
+            <span class="badge badge-orange" id="z-draw-stats">0 نقطة • 0 كم²</span>
+          </div>
+          <div class="form-grid-2">
+            <div class="field">
+              <label>اسم منطقة التشغيل</label>
+              <input class="input" id="zd-name" required placeholder="مثال: مدينة نصر — المنطقة الأولى">
+            </div>
+            <div class="field">
+              <label>المدينة المرتبطة (القاهرة / الجيزة)</label>
+              <select class="select" id="zd-city-select">
+                ${cities.map(c => `<option value="${esc(c.id)}" data-name="${esc(c.name_ar)}" data-gov="${esc(c.governorate_ar)}">${esc(c.governorate_ar)} — ${esc(c.name_ar)}</option>`).join('')}
+                <option value="">مدينة مخصصة</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <div class="field">
+              <label>ملاحظات للمناديب (تظهر في التطبيق)</label>
+              <input class="input" id="zd-notes" placeholder="مثال: بداية التشغيل اليومي من ١٠ صباحاً">
+            </div>
+            <div style="display:flex;gap:0.6rem;align-items:flex-end;">
+              <div class="field" style="flex:1;">
+                <label>نصف قطر الدائرة (كم)</label>
+                <input type="number" class="input num" id="zd-radius" step="0.5" min="0.5" max="25" value="2.5">
+              </div>
+              <button type="button" class="btn btn-sm btn-outline" id="zd-make-circle" style="block-size:42px;">توليد دائرة</button>
+              <input type="color" id="zd-color" value="#673B91" style="inline-size:48px;block-size:42px;border-radius:8px;border:1px solid var(--border);cursor:pointer;">
+            </div>
+          </div>
+          <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-outline" id="zd-undo">تراجع عن نقطة</button>
+            <button type="button" class="btn btn-sm btn-danger" id="zd-cancel">إلغاء الرسم</button>
+            <button type="submit" class="btn btn-sm btn-success" id="zd-save-btn" style="margin-inline-start:auto;">حفظ ونشر المنطقة للمناديب ✓</button>
+          </div>
+        </form>
+
+        <div id="zones-studio-map" class="zones-map-box"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>المدن وأماكن التشغيل (${filteredCities.length})</h2>
+          <div class="subtabs-bar">
+            <button type="button" class="subtab-pill ${govFilter === 'ALL' ? 'active' : ''}" data-gov="ALL">الكل (${cities.length})</button>
+            <button type="button" class="subtab-pill ${govFilter === 'القاهرة' ? 'active' : ''}" data-gov="القاهرة">القاهرة (${cairoCount})</button>
+            <button type="button" class="subtab-pill ${govFilter === 'الجيزة' ? 'active' : ''}" data-gov="الجيزة">الجيزة (${gizaCount})</button>
+          </div>
+        </div>
+        ${filteredCities.length === 0
+          ? `<div class="empty-card"><strong>لا توجد مدن في هذا التصنيف</strong><small>اضغط «+ إضافة مدينة / مكان عمل» لإضافة أي منطقة جديدة.</small></div>`
+          : `<div class="cities-grid">
+              ${filteredCities.map(c => `
+                <article class="city-card ${c.is_active ? 'active-city' : ''}">
+                  <div class="city-card-head">
+                    <div>
+                      <strong>${esc(c.name_ar)}</strong>
+                      <small>${c.is_active ? 'متاحة للعمل الآن ✓' : 'موقوفة مؤقتاً'}</small>
+                    </div>
+                    <span class="city-gov-pill">${esc(c.governorate_ar)}</span>
+                  </div>
+                  <div style="display:grid;gap:0.35rem;font-size:0.78rem;">
+                    <label style="display:flex;justify-content:space-between;align-items:center;"><span>تفعيل المدينة</span><label class="switch"><input type="checkbox" data-c-tog="is_active" data-cid="${esc(c.id)}" ${c.is_active ? 'checked' : ''}><span class="switch-track"></span></label></label>
+                    <label style="display:flex;justify-content:space-between;align-items:center;"><span>سِكّة مطاعم</span><label class="switch"><input type="checkbox" data-c-tog="restaurants_enabled" data-cid="${esc(c.id)}" ${c.restaurants_enabled ? 'checked' : ''}><span class="switch-track"></span></label></label>
+                    <label style="display:flex;justify-content:space-between;align-items:center;"><span>تطبيق المناديب</span><label class="switch"><input type="checkbox" data-c-tog="delivery_enabled" data-cid="${esc(c.id)}" ${c.delivery_enabled ? 'checked' : ''}><span class="switch-track"></span></label></label>
+                  </div>
+                  <div style="display:flex;gap:0.35rem;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-xs btn-primary" data-fly-city="${esc(c.id)}">تركيز الخريطة</button>
+                    <button type="button" class="btn btn-xs btn-orange" data-quick-zone-city="${esc(c.id)}">+ زون سريع</button>
+                    <button type="button" class="btn btn-xs btn-danger" data-del-city="${esc(c.id)}" style="margin-inline-start:auto;">حذف</button>
+                  </div>
+                </article>`).join('')}
+            </div>`}
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>مناطق التشغيل المرسومة والمرتبطة بالمناديب (${state.zones.length})</h2></div>
+        ${state.zones.length === 0
+          ? `<div class="empty-card"><strong>لا توجد مناطق مرسومة بعد</strong><small>اختر أي مدينة من القاهرة أو الجيزة بالأعلى واضغط «+ زون سريع» أو «+ رسم منطقة بالنقاط».</small></div>`
+          : `<div class="entity-grid">${state.zones.map(z => `
+              <article class="entity-card">
+                <div class="entity-head">
+                  <div class="entity-title-row">
+                    <span style="inline-size:16px;block-size:16px;border-radius:5px;background:${esc(z.color || '#673B91')};display:inline-block;"></span>
+                    <div class="entity-meta">
+                      <strong>${esc(z.name_ar)}</strong>
+                      <small>${esc(z.city_ar || '')} • ${Number(z.area_km2 || 0).toFixed(2)} كم²</small>
+                    </div>
+                  </div>
+                  <span class="badge ${z.is_active ? 'badge-green' : 'badge-red'}">${z.is_active ? 'نشطة' : 'متوقفة'}</span>
+                </div>
+                ${z.notes_ar ? `<div style="font-size:0.78rem;color:var(--text-muted);">${esc(z.notes_ar)}</div>` : ''}
+                <div style="display:grid;gap:0.42rem;font-size:0.83rem;">
+                  <label style="display:flex;justify-content:space-between;align-items:center;"><span>تشغيل المنطقة بالكامل</span><label class="switch"><input type="checkbox" data-z-tog="is_active" data-zid="${esc(z.id)}" ${z.is_active ? 'checked' : ''}><span class="switch-track"></span></label></label>
+                  <label style="display:flex;justify-content:space-between;align-items:center;"><span>سِكّة مطاعم وفود بالمنطقة</span><label class="switch"><input type="checkbox" data-z-tog="restaurants_enabled" data-zid="${esc(z.id)}" ${z.restaurants_enabled ? 'checked' : ''}><span class="switch-track"></span></label></label>
+                  <label style="display:flex;justify-content:space-between;align-items:center;"><span>تطبيق المندوب بالمنطقة</span><label class="switch"><input type="checkbox" data-z-tog="delivery_enabled" data-zid="${esc(z.id)}" ${z.delivery_enabled ? 'checked' : ''}><span class="switch-track"></span></label></label>
+                </div>
+                <div class="entity-actions">
+                  <button type="button" class="btn btn-sm btn-outline" data-focus-zone="${esc(z.id)}">عرض على الخريطة</button>
+                  <button type="button" class="btn btn-sm btn-orange" data-edit-zone="${esc(z.id)}">تعديل الحدود</button>
+                  <button type="button" class="btn btn-sm btn-danger" data-del-zone="${esc(z.id)}">حذف</button>
+                </div>
+              </article>`).join('')}</div>`}
+      </section>`;
+
+    let editingZoneId = null;
+    zonesMap = await window.SekkaMap.mountZonesMap(document.getElementById('zones-studio-map'), state, {
+      defaultDriverMode: 'all',
+      showBranches: true,
+      showOrders: false,
+      showZones: true,
+      initialCenter: [30.0444, 31.2357],
+      initialZoom: 11,
+      onDraftChange(count, area) {
+        const b = document.getElementById('z-draw-stats');
+        if (b) b.textContent = `${count} نقطة • ${area.toFixed(2)} كم²`;
+      }
+    });
+
+    const drawPanel = document.getElementById('z-draw-panel');
+    const openDrawForCity = (cityObj, createCircle = false) => {
+      editingZoneId = null;
+      drawPanel.hidden = false;
+      if (cityObj) {
+        const sel = document.getElementById('zd-city-select');
+        if (sel) sel.value = cityObj.id;
+        const nameEl = document.getElementById('zd-name');
+        if (nameEl && !nameEl.value.trim()) nameEl.value = `نطاق ${cityObj.name_ar}`;
+        zonesMap?.focusCity(cityObj);
+        if (createCircle) {
+          const rad = Number(document.getElementById('zd-radius').value) || 2.5;
+          const pts = window.SekkaMap.buildCirclePolygon(cityObj.center_lat, cityObj.center_lng, rad, 24);
+          zonesMap?.setDraftPolygon(pts);
+          toast(`تم توليد دائرة ${rad} كم حول ${cityObj.name_ar} — اسحب أي نقطة أو اضغط حفظ ✓`);
+          return;
+        }
+      }
+      zonesMap?.startDrawing();
+      toast('اضغط على الخريطة لتحديد نقاط حدود المنطقة');
+      drawPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    };
+
+    root.querySelector('#add-city-btn')?.addEventListener('click', openAddCityModal);
+    root.querySelector('#z-start-draw-btn')?.addEventListener('click', () => openDrawForCity(null, false));
+    root.querySelector('#z-circle-helper-btn')?.addEventListener('click', () => {
+      const selId = document.getElementById('zd-city-select')?.value;
+      const city = cities.find(x => x.id === selId) || cities[0];
+      openDrawForCity(city, true);
+    });
+    root.querySelector('#zd-make-circle')?.addEventListener('click', () => {
+      const selId = document.getElementById('zd-city-select')?.value;
+      const city = cities.find(x => x.id === selId);
+      const center = city ? [city.center_lat, city.center_lng] : [zonesMap?.map.getCenter().lat || 30.0444, zonesMap?.map.getCenter().lng || 31.2357];
+      const rad = Number(document.getElementById('zd-radius').value) || 2.5;
+      zonesMap?.setDraftPolygon(window.SekkaMap.buildCirclePolygon(center[0], center[1], rad, 24));
+    });
+    root.querySelector('#zd-undo')?.addEventListener('click', () => zonesMap?.undoPoint());
+    root.querySelector('#zd-cancel')?.addEventListener('click', () => {
+      editingZoneId = null;
+      zonesMap?.cancelDrawing();
+      drawPanel.hidden = true;
+    });
+    drawPanel?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const pts = zonesMap?.getDraftPoints() || [];
+      if (pts.length < 3) return toast('حدد ٣ نقاط على الأقل على الخريطة', 'orange');
+      const sel = document.getElementById('zd-city-select');
+      const opt = sel?.selectedOptions?.[0];
+      const cityId = sel?.value || null;
+      const cityName = opt?.dataset?.name || opt?.textContent || 'القاهرة';
       const area = window.SekkaMap.computePolygonAreaKm2(pts);
-      const ok = await runAction('zone_create', {
+      const payload = {
         name_ar: document.getElementById('zd-name').value.trim(),
-        city_ar: document.getElementById('zd-city').value.trim(),
+        city_ar: cityName,
+        city_id: cityId,
+        notes_ar: document.getElementById('zd-notes').value.trim() || null,
         color: document.getElementById('zd-color').value,
         polygon: pts,
         area_km2: Number(area.toFixed(2))
-      }, 'تم حفظ المنطقة بنجاح ✓', {
-        triggerEl: document.getElementById('zd-save-btn'),
-        optimisticFn: (res) => { if (res.zone) state.zones.unshift(res.zone); }
-      });
-      if (ok) { activeMap?.cancelDrawing(); drawBar.hidden = true; }
+      };
+      const ok = editingZoneId
+        ? await runAction('zone_update', { zoneId: editingZoneId, ...payload }, 'تم تعديل حدود المنطقة بنجاح ✓', {
+            triggerEl: document.getElementById('zd-save-btn'),
+            optimisticFn: (res) => {
+              const idx = state.zones.findIndex(x => x.id === editingZoneId);
+              if (idx >= 0 && res.zone) state.zones[idx] = res.zone;
+            }
+          })
+        : await runAction('zone_create', payload, 'تم حفظ ونشر المنطقة لتطبيق المناديب بنجاح ✓', {
+            triggerEl: document.getElementById('zd-save-btn'),
+            optimisticFn: (res) => { if (res.zone) state.zones.unshift(res.zone); }
+          });
+      if (ok) {
+        editingZoneId = null;
+        zonesMap?.cancelDrawing();
+        drawPanel.hidden = true;
+      }
     });
 
-    root.querySelectorAll('[data-z-tog]').forEach(inp => inp.addEventListener('change', () => {
-      const zid = inp.dataset.zid, field = inp.dataset.zTog, val = inp.checked;
-      runAction('zone_toggle', { zoneId: zid, [field]: val }, 'تم تحديث المنطقة ✓', {
+    root.querySelectorAll('[data-gov]').forEach(b => b.addEventListener('click', () => { subTab.zonesGov = b.dataset.gov; renderZonesView(root); }));
+    root.querySelectorAll('[data-fly-city]').forEach(b => b.addEventListener('click', () => {
+      const c = cities.find(x => x.id === b.dataset.flyCity);
+      if (c) { zonesMap?.focusCity(c); document.getElementById('zones-studio-map')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    }));
+    root.querySelectorAll('[data-quick-zone-city]').forEach(b => b.addEventListener('click', () => {
+      const c = cities.find(x => x.id === b.dataset.quickZoneCity);
+      if (c) {
+        document.getElementById('zd-name').value = `نطاق ${c.name_ar}`;
+        openDrawForCity(c, true);
+      }
+    }));
+    root.querySelectorAll('[data-c-tog]').forEach(inp => inp.addEventListener('change', () => {
+      const cid = inp.dataset.cid, field = inp.dataset.cTog, val = inp.checked;
+      runAction('city_toggle', { cityId: cid, [field]: val }, 'تم تحديث حالة المدينة فوراً ✓', {
         triggerEl: inp,
         fullRefresh: false,
-        optimisticFn: () => { const z = state.zones.find(x => x.id === zid); if (z) z[field] = val; activeMap?.refresh(state); }
+        optimisticFn: () => { const c = state.cities.find(x => x.id === cid); if (c) c[field] = val; updateBadges(); }
+      });
+    }));
+    root.querySelectorAll('[data-del-city]').forEach(b => b.addEventListener('click', () => {
+      if (!confirm('حذف هذه المدينة من القائمة؟')) return;
+      const cid = b.dataset.delCity;
+      runAction('city_delete', { cityId: cid }, 'تم حذف المدينة ✓', {
+        triggerEl: b,
+        optimisticFn: () => { state.cities = state.cities.filter(x => x.id !== cid); }
+      });
+    }));
+    root.querySelectorAll('[data-z-tog]').forEach(inp => inp.addEventListener('change', () => {
+      const zid = inp.dataset.zid, field = inp.dataset.zTog, val = inp.checked;
+      runAction('zone_toggle', { zoneId: zid, [field]: val }, 'تم تحديث المنطقة وتطبيق المناديب ✓', {
+        triggerEl: inp,
+        fullRefresh: false,
+        optimisticFn: () => { const z = state.zones.find(x => x.id === zid); if (z) z[field] = val; zonesMap?.refresh(state); }
       });
     }));
     root.querySelectorAll('[data-focus-zone]').forEach(btn => btn.addEventListener('click', () => {
       const z = state.zones.find(x => x.id === btn.dataset.focusZone);
-      if (z) { activeMap?.focusZone(z); document.getElementById('live-ops-map')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+      if (z) { zonesMap?.focusZone(z); document.getElementById('zones-studio-map')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    }));
+    root.querySelectorAll('[data-edit-zone]').forEach(btn => btn.addEventListener('click', () => {
+      const z = state.zones.find(x => x.id === btn.dataset.editZone);
+      if (!z) return;
+      editingZoneId = z.id;
+      drawPanel.hidden = false;
+      document.getElementById('zd-name').value = z.name_ar || '';
+      document.getElementById('zd-notes').value = z.notes_ar || '';
+      document.getElementById('zd-color').value = z.color || '#673B91';
+      if (z.city_id) document.getElementById('zd-city-select').value = z.city_id;
+      if (Array.isArray(z.polygon) && z.polygon.length >= 3) zonesMap?.setDraftPolygon(z.polygon);
+      else zonesMap?.startDrawing();
+      drawPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }));
     root.querySelectorAll('[data-del-zone]').forEach(btn => btn.addEventListener('click', () => {
       if (!confirm('حذف منطقة التشغيل هذه نهائياً؟')) return;
@@ -1862,7 +2403,449 @@
   }
 
   // ============================================================================
-  // 3. COURIERS, REAL DOCUMENTS & SUPPORT TICKETS
+  // 2C. SEPARATE SUPPORT STUDIOS (Driver Support & Restaurant Support)
+  // - Large spacious chat, bidirectional typing indicator, voice notes, 1-tap call
+  // ============================================================================
+  function stopSupportVoiceRecording() {
+    if (supportRecTimer) { clearInterval(supportRecTimer); supportRecTimer = null; }
+    if (supportMediaRecorder && supportMediaRecorder.state !== 'inactive') {
+      try { supportMediaRecorder.stop(); } catch (_) {}
+    }
+    if (supportMediaStream) {
+      supportMediaStream.getTracks().forEach(t => t.stop());
+      supportMediaStream = null;
+    }
+    supportMediaRecorder = null;
+  }
+
+  function stopSupportPolling() {
+    if (supportPollTimer) { clearInterval(supportPollTimer); supportPollTimer = null; }
+    if (supportTypingIdleTimer) { clearTimeout(supportTypingIdleTimer); supportTypingIdleTimer = null; }
+  }
+
+  function formatSecClock(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    return `${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  function formatMsgClock(iso) {
+    if (!iso) return '';
+    try {
+      return new Date(iso).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    } catch (_) { return ''; }
+  }
+
+  function renderSupportMessagesHtml(msgs, isRest) {
+    if (!msgs || !msgs.length) {
+      return `<div class="empty-card" style="margin:auto;"><strong>ابدأ المحادثة الآن</strong><small>اكتب رسالتك أو اضغط زر المايك لإرسال رسالة صوتية مباشرة.</small></div>`;
+    }
+    return msgs.map(m => {
+      const incoming = m.sender_role === 'driver' || m.sender_role === 'restaurant';
+      const isAudio = m.message_type === 'audio' || Boolean(m.audio_storage_path) || Boolean(m.audio_signed_url);
+      const bodyHtml = isAudio
+        ? `<div class="support-audio-label">رسالة صوتية ${m.audio_duration_sec ? `(${formatSecClock(m.audio_duration_sec)})` : ''}</div>
+           ${m.audio_signed_url
+             ? `<audio controls preload="metadata" class="support-audio-player" src="${esc(m.audio_signed_url)}"></audio>`
+             : `<small style="opacity:0.85;">جاري تجهيز الملف الصوتي...</small>`}`
+        : `<div>${esc(m.message_text || '')}</div>`;
+      return `
+        <div class="support-msg-row ${incoming ? 'incoming' : 'outgoing'}">
+          <div class="support-msg-bubble">${bodyHtml}</div>
+          <span class="support-msg-time">${incoming ? (isRest ? 'المطعم' : 'المندوب') : 'دعم سِكّة'} • ${formatMsgClock(m.created_at)}</span>
+        </div>`;
+    }).join('');
+  }
+
+  function renderSupportStudioView(root, participantType) {
+    stopSupportPolling();
+    const isRest = participantType === 'restaurant';
+    const selKey = isRest ? 'restaurantSupportTicketId' : 'driverSupportTicketId';
+    const filterKey = isRest ? 'restaurantSupportFilter' : 'driverSupportFilter';
+    const statusFilter = subTab[filterKey] || 'ALL';
+    const allForRole = (state.supportTickets || []).filter(t =>
+      isRest ? (t.participant_type === 'restaurant' || (!t.driver_id && !!t.restaurant_id))
+             : (t.participant_type !== 'restaurant' && (!!t.driver_id || !t.restaurant_id))
+    );
+    const filtered = allForRole.filter(t => {
+      if (statusFilter === 'OPEN' && (t.status === 'resolved' || t.status === 'closed')) return false;
+      if (statusFilter === 'RESOLVED' && t.status !== 'resolved' && t.status !== 'closed') return false;
+      if (searchText) {
+        const q = searchText.toLowerCase();
+        return `${t.participant_name} ${t.participant_phone} ${t.subject}`.toLowerCase().includes(q);
+      }
+      return true;
+    }).sort((a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0));
+
+    let activeId = subTab[selKey];
+    if (activeId && !allForRole.some(x => x.id === activeId)) activeId = null;
+    if (!activeId && filtered.length > 0 && window.innerWidth > 900) activeId = filtered[0].id;
+    subTab[selKey] = activeId;
+    const activeTicket = allForRole.find(x => x.id === activeId) || null;
+    const isTypingPeer = activeTicket ? (isRest ? activeTicket.restaurant_is_typing : activeTicket.driver_is_typing) : false;
+
+    const quickReplies = isRest
+      ? ['أهلاً بك، جاري مراجعة الطلب فوراً.', 'تم تعيين مندوب والتوجه للفرع الآن.', 'برجاء تأكيد جاهزية الطلب.', 'هل يوجد أي ملاحظات على الفاتورة؟', 'تم حل المشكلة، تحت أمركم دائماً.']
+      : ['أهلاً بك، بنراجع موقعك وطلبك حالياً.', 'توجّه للفرع واستلم الطلب وصوّر الإثبات.', 'جارٍ التواصل مع المطعم والعميل فوراً.', 'تمام، تم تسجيل الملاحظة في النظام.', 'يعطيك العافية، بالتوفيق في التوصيل.'];
+
+    const renderThreadListHtml = (list) => {
+      if (!list.length) return `<div class="empty-card" style="padding:1.2rem;margin:0.5rem;"><strong>لا توجد محادثات</strong><small>${isRest ? 'أي مطعم يراسل الدعم من تطبيق سِكّة فود سيظهر هنا فوراً.' : 'أي مندوب يراسل الدعم من تطبيق سِكّة توصيل سيظهر هنا فوراً.'}</small></div>`;
+      return list.map(t => {
+        const msgs = t.messages || [];
+        const last = msgs[msgs.length - 1];
+        const typing = isRest ? t.restaurant_is_typing : t.driver_is_typing;
+        const preview = typing
+          ? 'يكتب الآن...'
+          : last
+            ? ((last.message_type === 'audio' || last.audio_storage_path) ? 'رسالة صوتية' : String(last.message_text || '').slice(0, 46))
+            : (t.subject || 'محادثة جديدة');
+        const avUrl = isRest ? (t.restaurant_logo_url || t.restaurant_storefront_url) : (t.driver_avatar_url || t.participant_avatar_url);
+        const avHtml = isRest ? restLogoHtml(avUrl, t.participant_name) : driverAvatarHtml(avUrl, t.participant_name, 'md');
+        return `
+          <button type="button" class="support-thread-item ${t.id === activeId ? 'active' : ''}" data-sel-ticket="${esc(t.id)}">
+            ${avHtml}
+            <div class="support-thread-meta">
+              <div class="support-thread-top">
+                <strong>${esc(t.participant_name || (isRest ? 'مطعم' : 'مندوب'))}</strong>
+                <small style="font-size:0.68rem;color:var(--text-muted);">${fmtTime(t.updated_at)}</small>
+              </div>
+              <div class="support-thread-preview" style="${typing ? 'color:var(--primary);font-weight:800;' : ''}">${esc(preview)}</div>
+            </div>
+            ${Number(t.unread_count || 0) > 0 ? `<span class="support-unread-pill">${t.unread_count}</span>` : ''}
+          </button>`;
+      }).join('');
+    };
+
+    const phone = activeTicket?.participant_phone || '';
+    const activeAvUrl = activeTicket ? (isRest ? (activeTicket.restaurant_logo_url || activeTicket.restaurant_storefront_url) : (activeTicket.driver_avatar_url || activeTicket.participant_avatar_url)) : '';
+
+    root.innerHTML = `
+      <div class="support-studio ${activeTicket ? 'thread-open' : ''}" id="support-studio-root">
+        <aside class="support-list-pane">
+          <div class="support-list-head">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;">
+              <strong style="font-size:0.94rem;">${isRest ? 'محادثات المطاعم' : 'محادثات المناديب'} (${allForRole.length})</strong>
+              <button type="button" class="btn btn-xs btn-outline" id="sup-refresh-btn">↻</button>
+            </div>
+            <input type="search" class="input" id="sup-search-input" value="${esc(searchText)}" placeholder="بحث بالاسم أو الهاتف...">
+            <div class="subtabs-bar" style="gap:0.28rem;">
+              <button type="button" class="subtab-pill ${statusFilter === 'ALL' ? 'active' : ''}" data-sf="ALL">الكل</button>
+              <button type="button" class="subtab-pill ${statusFilter === 'OPEN' ? 'active' : ''}" data-sf="OPEN">مفتوحة</button>
+              <button type="button" class="subtab-pill ${statusFilter === 'RESOLVED' ? 'active' : ''}" data-sf="RESOLVED">محلولة</button>
+            </div>
+          </div>
+          <div class="support-threads-scroll" id="sup-threads-list">${renderThreadListHtml(filtered)}</div>
+        </aside>
+
+        <section class="support-chat-pane">
+          ${!activeTicket
+            ? `<div class="empty-card" style="margin:auto;border:0;"><strong>اختر محادثة من القائمة لبدء الرد</strong><small>المحادثة الكبيرة جاهزة للكتابة السريعة، مؤشر الكتابة المباشر، الرسائل الصوتية، والاتصال الفوري بضغطة زر.</small></div>`
+            : `
+              <header class="support-chat-header">
+                <div style="display:flex;align-items:center;gap:0.65rem;min-inline-size:0;">
+                  <button type="button" class="btn-icon dash-mobile-only" id="sup-back-btn" aria-label="العودة للقائمة">→</button>
+                  ${isRest
+                    ? restMediaPairHtml(activeTicket.restaurant_logo_url, activeTicket.restaurant_storefront_url, activeTicket.participant_name)
+                    : driverAvatarHtml(activeAvUrl, activeTicket.participant_name, 'lg', activeTicket.participant_name)}
+                  <div style="min-inline-size:0;">
+                    <strong style="display:block;font-size:0.98rem;">${esc(activeTicket.participant_name || (isRest ? 'مطعم' : 'مندوب'))}</strong>
+                    <small id="sup-header-status" style="color:${isTypingPeer ? 'var(--primary)' : 'var(--text-muted)'};font-weight:${isTypingPeer ? '800' : '600'};">
+                      ${isTypingPeer ? (isRest ? 'المطعم يكتب الآن...' : 'المندوب يكتب الآن...') : esc(activeTicket.subject || 'محادثة دعم مباشر')}
+                    </small>
+                  </div>
+                </div>
+                <div style="display:flex;align-items:center;gap:0.42rem;flex-wrap:wrap;">
+                  ${phone
+                    ? `<a href="tel:${esc(phone)}" class="support-call-btn" dir="ltr"><span>اتصال:</span><span>${esc(phone)}</span></a>`
+                    : `<span class="badge badge-muted">لا يوجد رقم مسجّل</span>`}
+                  <button type="button" class="btn btn-xs btn-outline" id="sup-toggle-status">${activeTicket.status === 'resolved' ? 'إعادة فتح' : 'إغلاق التذكرة'}</button>
+                  <button type="button" class="btn btn-xs btn-danger" id="sup-del-ticket">حذف</button>
+                </div>
+              </header>
+
+              <div class="support-messages-stage" id="sup-messages-stage">
+                ${renderSupportMessagesHtml(activeTicket.messages || [], isRest)}
+                <div class="typing-indicator-pill" id="sup-typing-pill" ${isTypingPeer ? '' : 'hidden'}>
+                  <span>${isRest ? 'المطعم يكتب الآن' : 'المندوب يكتب الآن'}</span>
+                  <span class="typing-dots"><span></span><span></span><span></span></span>
+                </div>
+              </div>
+
+              <div class="support-quick-replies">
+                ${quickReplies.map(txt => `<button type="button" class="quick-reply-chip" data-qr="${esc(txt)}">${esc(txt)}</button>`).join('')}
+              </div>
+
+              <form class="support-composer" id="sup-composer-form">
+                <div class="voice-preview-bar" id="sup-voice-bar" hidden>
+                  <div id="sup-voice-status" class="voice-rec-timer"></div>
+                  <audio id="sup-voice-audio" controls hidden style="max-inline-size:210px;block-size:34px;"></audio>
+                  <div style="display:flex;gap:0.35rem;">
+                    <button type="button" class="btn btn-xs btn-danger" id="sup-voice-discard">إلغاء</button>
+                    <button type="button" class="btn btn-xs btn-success" id="sup-voice-send" hidden>إرسال الصوت ✓</button>
+                  </div>
+                </div>
+                <div class="support-composer-row">
+                  <button type="button" class="voice-rec-btn" id="sup-mic-btn" title="تسجيل رسالة صوتية" aria-label="تسجيل رسالة صوتية">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+                  </button>
+                  <textarea class="input" id="sup-msg-input" rows="2" placeholder="${isRest ? 'اكتب ردك للمطعم هنا... (اضغط إرسال أو Enter)' : 'اكتب ردك للمندوب هنا... (اضغط إرسال أو Enter)'}"></textarea>
+                  <button type="submit" class="btn btn-primary" id="sup-send-btn" style="block-size:46px;padding-inline:1.15rem;">إرسال</button>
+                </div>
+              </form>
+            `}
+        </section>
+      </div>`;
+
+    bindZoomableMedia(root);
+    const stage = document.getElementById('sup-messages-stage');
+    if (stage) stage.scrollTop = stage.scrollHeight;
+
+    root.querySelector('#sup-refresh-btn')?.addEventListener('click', () => loadLiveBootstrap());
+    root.querySelector('#sup-search-input')?.addEventListener('input', (e) => { searchText = e.target.value; renderSupportStudioView(root, participantType); });
+    root.querySelectorAll('[data-sf]').forEach(b => b.addEventListener('click', () => { subTab[filterKey] = b.dataset.sf; renderSupportStudioView(root, participantType); }));
+    root.querySelectorAll('[data-sel-ticket]').forEach(b => b.addEventListener('click', () => {
+      stopSupportVoiceRecording();
+      supportRecBlob = null;
+      subTab[selKey] = b.dataset.selTicket;
+      renderSupportStudioView(root, participantType);
+    }));
+    root.querySelector('#sup-back-btn')?.addEventListener('click', () => {
+      stopSupportVoiceRecording();
+      subTab[selKey] = null;
+      document.getElementById('support-studio-root')?.classList.remove('thread-open');
+    });
+
+    if (activeTicket) {
+      const tid = activeTicket.id;
+      const msgInput = document.getElementById('sup-msg-input');
+      let lastTypingSent = 0;
+
+      const emitTyping = (flag) => {
+        window.SekkaApi.adminCall('support_typing', { ticketId: tid, isTyping: flag }).catch(() => {});
+      };
+
+      msgInput?.addEventListener('input', () => {
+        const now = Date.now();
+        if (now - lastTypingSent > 2400 && msgInput.value.trim()) {
+          lastTypingSent = now;
+          emitTyping(true);
+        }
+        if (supportTypingIdleTimer) clearTimeout(supportTypingIdleTimer);
+        supportTypingIdleTimer = setTimeout(() => emitTyping(false), 3000);
+      });
+
+      msgInput?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          document.getElementById('sup-composer-form')?.requestSubmit();
+        }
+      });
+
+      root.querySelectorAll('[data-qr]').forEach(chip => chip.addEventListener('click', () => {
+        if (msgInput) { msgInput.value = chip.dataset.qr; msgInput.focus(); emitTyping(true); }
+      }));
+
+      document.getElementById('sup-composer-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const text = msgInput?.value.trim() || '';
+        if (!text) return;
+        const btn = document.getElementById('sup-send-btn');
+        msgInput.value = '';
+        emitTyping(false);
+        await runAction('support_reply', { ticketId: tid, message_text: text, message_type: 'text' }, 'تم إرسال الرد فوراً ✓', {
+          triggerEl: btn,
+          fullRefresh: false,
+          optimisticFn: (res) => {
+            const t = state.supportTickets.find(x => x.id === tid);
+            if (t) {
+              t.messages = t.messages || [];
+              t.messages.push(res.message || { sender_role: 'support', message_text: text, message_type: 'text', created_at: new Date().toISOString() });
+              t.updated_at = new Date().toISOString();
+            }
+            if (stage) {
+              const pill = document.getElementById('sup-typing-pill');
+              stage.innerHTML = renderSupportMessagesHtml(t?.messages || [], isRest);
+              if (pill) stage.appendChild(pill);
+              stage.scrollTop = stage.scrollHeight;
+            }
+          }
+        });
+      });
+
+      // Voice Notes Recorder (MediaRecorder -> support-audio bucket)
+      const micBtn = document.getElementById('sup-mic-btn');
+      const voiceBar = document.getElementById('sup-voice-bar');
+      const voiceStatus = document.getElementById('sup-voice-status');
+      const voiceAudio = document.getElementById('sup-voice-audio');
+      const voiceSend = document.getElementById('sup-voice-send');
+      const voiceDiscard = document.getElementById('sup-voice-discard');
+
+      const resetVoiceUi = () => {
+        stopSupportVoiceRecording();
+        supportRecBlob = null;
+        supportRecSec = 0;
+        micBtn?.classList.remove('recording');
+        if (voiceBar) voiceBar.hidden = true;
+        if (voiceAudio) { voiceAudio.hidden = true; voiceAudio.src = ''; }
+        if (voiceSend) voiceSend.hidden = true;
+      };
+
+      voiceDiscard?.addEventListener('click', resetVoiceUi);
+
+      micBtn?.addEventListener('click', async () => {
+        if (supportMediaRecorder && supportMediaRecorder.state === 'recording') {
+          supportMediaRecorder.stop();
+          return;
+        }
+        if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+          return toast('متصفحك الحالي لا يدعم التسجيل الصوتي المباشر.', 'orange');
+        }
+        try {
+          supportMediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const preferred = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg', 'audio/mp4'].find(m => MediaRecorder.isTypeSupported?.(m)) || '';
+          supportMediaRecorder = preferred ? new MediaRecorder(supportMediaStream, { mimeType: preferred }) : new MediaRecorder(supportMediaStream);
+          supportRecMime = supportMediaRecorder.mimeType || preferred || 'audio/webm';
+          supportRecChunks = [];
+          supportRecSec = 0;
+          supportMediaRecorder.ondataavailable = (ev) => { if (ev.data?.size > 0) supportRecChunks.push(ev.data); };
+          supportMediaRecorder.onstop = () => {
+            if (supportRecTimer) { clearInterval(supportRecTimer); supportRecTimer = null; }
+            if (supportMediaStream) { supportMediaStream.getTracks().forEach(t => t.stop()); supportMediaStream = null; }
+            micBtn.classList.remove('recording');
+            if (supportRecChunks.length) {
+              supportRecBlob = new Blob(supportRecChunks, { type: supportRecMime });
+              const objUrl = URL.createObjectURL(supportRecBlob);
+              voiceAudio.src = objUrl;
+              voiceAudio.hidden = false;
+              voiceSend.hidden = false;
+              voiceStatus.textContent = `تسجيل جاهز (${formatSecClock(supportRecSec)})`;
+            }
+          };
+          supportMediaRecorder.start();
+          micBtn.classList.add('recording');
+          voiceBar.hidden = false;
+          voiceAudio.hidden = true;
+          voiceSend.hidden = true;
+          voiceStatus.textContent = '● جاري التسجيل... 00:00 (اضغط المايك للإيقاف)';
+          supportRecTimer = setInterval(() => {
+            supportRecSec += 1;
+            voiceStatus.textContent = `● جاري التسجيل... ${formatSecClock(supportRecSec)} (اضغط المايك للإيقاف)`;
+            if (supportRecSec >= 120 && supportMediaRecorder?.state === 'recording') supportMediaRecorder.stop();
+          }, 1000);
+        } catch (err) {
+          toast('اسمح للمتصفح باستخدام الميكروفون لتسجيل رسالة صوتية.', 'orange');
+        }
+      });
+
+      voiceSend?.addEventListener('click', async () => {
+        if (!supportRecBlob) return;
+        voiceSend.disabled = true;
+        voiceSend.textContent = 'جاري الرفع...';
+        try {
+          const uploaded = await window.SekkaApi.uploadSupportAudio(tid, supportRecBlob, supportRecMime, supportRecSec);
+          const ok = await runAction('support_reply', {
+            ticketId: tid,
+            message_type: 'audio',
+            message_text: 'رسالة صوتية',
+            audio_storage_path: uploaded.path,
+            audio_mime_type: uploaded.mimeType,
+            audio_duration_sec: uploaded.durationSec
+          }, 'تم إرسال الرسالة الصوتية فوراً ✓', {
+            fullRefresh: false,
+            optimisticFn: (res) => {
+              const t = state.supportTickets.find(x => x.id === tid);
+              if (t && res.message) {
+                t.messages = t.messages || [];
+                t.messages.push(res.message);
+                t.updated_at = new Date().toISOString();
+                if (stage) {
+                  const pill = document.getElementById('sup-typing-pill');
+                  stage.innerHTML = renderSupportMessagesHtml(t.messages, isRest);
+                  if (pill) stage.appendChild(pill);
+                  stage.scrollTop = stage.scrollHeight;
+                }
+              }
+            }
+          });
+          if (ok) resetVoiceUi();
+        } catch (err) {
+          toast('تعذر رفع الرسالة الصوتية: ' + err.message, 'error');
+        } finally {
+          voiceSend.disabled = false;
+          voiceSend.textContent = 'إرسال الصوت ✓';
+        }
+      });
+
+      document.getElementById('sup-toggle-status')?.addEventListener('click', () => {
+        const nextSt = activeTicket.status === 'resolved' ? 'open' : 'resolved';
+        runAction('support_status', { ticketId: tid, status: nextSt }, nextSt === 'resolved' ? 'تم إغلاق التذكرة ✓' : 'تمت إعادة فتح التذكرة ✓', {
+          optimisticFn: () => { activeTicket.status = nextSt; }
+        });
+      });
+
+      document.getElementById('sup-del-ticket')?.addEventListener('click', () => {
+        if (!confirm('حذف المحادثة بالكامل مع جميع رسائلها وتسجيلاتها؟')) return;
+        runAction('support_delete', { ticketId: tid }, 'تم حذف المحادثة ✓', {
+          optimisticFn: () => {
+            state.supportTickets = state.supportTickets.filter(x => x.id !== tid);
+            subTab[selKey] = null;
+          }
+        });
+      });
+
+      // Live Poll every 2.5s for new messages & real-time typing status without wiping input!
+      const pollSupportOnce = async () => {
+        if (document.hidden || (currentView !== 'driver-support' && currentView !== 'restaurant-support')) return;
+        try {
+          const res = await window.SekkaApi.adminCall('support_poll', { ticketId: tid, markRead: true });
+          if (Array.isArray(res.tickets)) state.supportTickets = res.tickets;
+          const freshTicket = state.supportTickets.find(x => x.id === tid);
+          if (freshTicket && Array.isArray(res.messages)) {
+            const prevLen = (freshTicket.messages || []).length;
+            const prevSig = `${prevLen}_${freshTicket.messages?.[prevLen - 1]?.id || ''}`;
+            const nextLen = res.messages.length;
+            const nextSig = `${nextLen}_${res.messages[nextLen - 1]?.id || ''}`;
+            freshTicket.messages = res.messages;
+            const typ = isRest ? freshTicket.restaurant_is_typing : freshTicket.driver_is_typing;
+            const pill = document.getElementById('sup-typing-pill');
+            const hStat = document.getElementById('sup-header-status');
+            if (pill) pill.hidden = !typ;
+            if (hStat) {
+              hStat.textContent = typ ? (isRest ? 'المطعم يكتب الآن...' : 'المندوب يكتب الآن...') : (freshTicket.subject || 'محادثة دعم مباشر');
+              hStat.style.color = typ ? 'var(--primary)' : 'var(--text-muted)';
+              hStat.style.fontWeight = typ ? '800' : '600';
+            }
+            if (stage && prevSig !== nextSig) {
+              const nearBottom = stage.scrollHeight - stage.scrollTop - stage.clientHeight < 120;
+              const pillEl = document.getElementById('sup-typing-pill');
+              stage.innerHTML = renderSupportMessagesHtml(res.messages, isRest);
+              if (pillEl) stage.appendChild(pillEl);
+              if (nearBottom) stage.scrollTop = stage.scrollHeight;
+            }
+          }
+          const tList = document.getElementById('sup-threads-list');
+          if (tList) {
+            const updatedRoleList = state.supportTickets.filter(t =>
+              isRest ? (t.participant_type === 'restaurant' || (!t.driver_id && !!t.restaurant_id))
+                     : (t.participant_type !== 'restaurant' && (!!t.driver_id || !t.restaurant_id))
+            ).sort((a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0));
+            tList.innerHTML = renderThreadListHtml(updatedRoleList);
+            tList.querySelectorAll('[data-sel-ticket]').forEach(b => b.addEventListener('click', () => {
+              stopSupportVoiceRecording();
+              supportRecBlob = null;
+              subTab[selKey] = b.dataset.selTicket;
+              renderSupportStudioView(root, participantType);
+            }));
+          }
+          updateBadges();
+        } catch (_) {}
+      };
+      supportPollTimer = setInterval(pollSupportOnce, 2500);
+    }
+  }
+
+  // ============================================================================
+  // 3. COURIERS, REAL DOCUMENTS & CHANGE REQUESTS
   // ============================================================================
   function renderChangeRequestCardHtml(cr) {
     const label = window.SEKKA_DRIVER_DOC_LABELS[cr.change_type] || cr.change_type;
@@ -1903,7 +2886,7 @@
     const pendingChangesCount = allChanges.filter(c => c.status === 'PENDING_REVIEW').length;
     const pendingCount = state.drivers.filter(d => d.account_status === 'pending').length;
     const approvedCount = state.drivers.filter(d => d.account_status === 'approved').length;
-    const openTickets = state.supportTickets.filter(t => t.status !== 'closed' && t.status !== 'resolved').length;
+    const drvSupportUnread = state.supportTickets.filter(t => t.participant_type !== 'restaurant' && t.status !== 'closed' && t.status !== 'resolved').length;
 
     const filterDrivers = () => state.drivers.filter(d => {
       if (tab === 'pending' && d.account_status !== 'pending') return false;
@@ -1924,10 +2907,6 @@
       bodyHtml = webDriverApps.length === 0
         ? `<div class="empty-card"><strong>لا توجد طلبات مناديب من الموقع العام حالياً</strong></div>`
         : `<div class="entity-grid">${webDriverApps.map(renderWebAppCardHtml).join('')}</div>`;
-    } else if (tab === 'support') {
-      bodyHtml = state.supportTickets.length === 0
-        ? `<div class="empty-card"><strong>لا توجد تذاكر دعم فني حالياً</strong></div>`
-        : `<div class="entity-grid">${state.supportTickets.map(renderSupportTicketCardHtml).join('')}</div>`;
     } else {
       const list = filterDrivers();
       bodyHtml = list.length === 0
@@ -1942,13 +2921,16 @@
         <button type="button" class="subtab-pill ${tab === 'approved' ? 'active' : ''}" data-ct="approved">المعتمدون <span class="subtab-count">${approvedCount}</span></button>
         <button type="button" class="subtab-pill ${tab === 'all' ? 'active' : ''}" data-ct="all">الكل <span class="subtab-count">${state.drivers.length}</span></button>
         <button type="button" class="subtab-pill ${tab === 'web' ? 'active' : ''}" data-ct="web">طلبات الموقع <span class="subtab-count">${webDriverApps.length}</span></button>
-        <button type="button" class="subtab-pill ${tab === 'support' ? 'active' : ''}" data-ct="support">الدعم الفني <span class="subtab-count">${openTickets}</span></button>
+        <button type="button" class="subtab-pill" id="jump-driver-support-btn">فتح شات دعم المناديب ↗ <span class="subtab-count">${drvSupportUnread}</span></button>
       </div>
       <input type="search" class="input" id="couriers-mobile-search" value="${esc(searchText)}" placeholder="ابحث بالاسم أو الهاتف أو كود المندوب...">
       ${bodyHtml}`;
 
     root.querySelectorAll('[data-ct]').forEach(b => b.addEventListener('click', () => { subTab.couriers = b.dataset.ct; renderCouriersView(root); }));
+    root.querySelector('#jump-driver-support-btn')?.addEventListener('click', () => navigateView('driver-support'));
     root.querySelector('#couriers-mobile-search')?.addEventListener('input', (e) => { searchText = e.target.value; renderCouriersView(root); });
+
+    bindZoomableMedia(root);
 
     root.querySelectorAll('[data-drv-doc-open]').forEach(el => {
       el.addEventListener('click', () => {
@@ -1981,6 +2963,10 @@
           });
         } else if (act === 'edit') {
           openDriverEditModal(drvId);
+        } else if (act === 'chat') {
+          const t = state.supportTickets.find(x => x.driver_id === drvId);
+          if (t) subTab.driverSupportTicketId = t.id;
+          navigateView('driver-support');
         } else if (act === 'rejected' || act === 'needs_correction') {
           const note = prompt('اكتب سبب الرفض أو التعديل المطلوب (سيظهر للمندوب في التطبيق):', '');
           if (note === null) return;
@@ -2048,15 +3034,12 @@
     });
 
     bindWebAppEvents(root);
-    bindSupportTicketEvents(root);
   }
 
   function renderDriverCardHtml(d) {
     const docs = d.documents || [];
-    const init = esc((d.full_name || 'د').trim().charAt(0).toUpperCase());
-    const avatar = d.avatar_url
-      ? `<img src="${esc(d.avatar_url)}" alt="" class="entity-avatar">`
-      : `<div class="entity-avatar">${init}</div>`;
+    const photoUrl = d.personal_photo_url || d.avatar_url || '';
+    const avatar = driverAvatarHtml(photoUrl, d.full_name, 'lg', `الصورة الشخصية — ${d.full_name || 'مندوب'}`);
 
     const docsHtml = docs.length === 0
       ? `<div style="font-size:0.8rem;color:var(--text-muted);padding:0.55rem;border-radius:var(--radius-sm);background:var(--surface-alt);">لم يرفع هذا المندوب مستندات بعد.</div>`
@@ -2095,6 +3078,7 @@
         </div>
 
         <div class="entity-info-chips">
+          ${d.phone ? `<a class="info-chip" href="tel:${esc(d.phone)}" dir="ltr" style="color:#15803D;font-weight:800;">اتصال: ${esc(d.phone)}</a>` : ''}
           ${d.email ? `<span class="info-chip" dir="ltr">${esc(d.email)}</span>` : ''}
           ${d.vehicle_type ? `<span class="info-chip">${esc(d.vehicle_type)} ${esc(d.vehicle_model || '')}</span>` : '<span class="info-chip">لم تُحدد مركبة</span>'}
           ${d.vehicle_plate_number ? `<span class="info-chip">لوحة: ${esc(d.vehicle_plate_number)}</span>` : ''}
@@ -2108,6 +3092,7 @@
         <div class="entity-actions">
           ${d.account_status !== 'approved' ? `<button type="button" class="btn btn-sm btn-success" data-drv-action="${esc(d.id)}::approved">اعتماد وتفعيل ✓</button>` : ''}
           ${d.account_status === 'pending' ? `<button type="button" class="btn btn-sm btn-orange" data-drv-action="${esc(d.id)}::needs_correction">طلب تعديل</button>` : ''}
+          <button type="button" class="btn btn-sm btn-outline" data-drv-action="${esc(d.id)}::chat">شات الدعم</button>
           ${d.account_status !== 'suspended' ? `<button type="button" class="btn btn-sm btn-outline" data-drv-action="${esc(d.id)}::suspended">إيقاف</button>` : `<button type="button" class="btn btn-sm btn-success" data-drv-action="${esc(d.id)}::approved">إعادة تفعيل</button>`}
           <button type="button" class="btn btn-sm btn-outline" data-drv-action="${esc(d.id)}::edit">تعديل</button>
           <button type="button" class="btn btn-sm btn-danger" data-drv-action="${esc(d.id)}::delete">حذف نهائي</button>
@@ -2133,9 +3118,9 @@
           <div class="field"><label>رقم اللوحة</label><input class="input" id="de-plate" value="${esc(d.vehicle_plate_number || '')}"></div>
           <div class="field"><label>حالة التوفر</label>
             <select class="select" id="de-av">
-              <option value="online" ${d.availability_status === 'online' ? 'selected' : ''}>متاح الآن (online)</option>
-              <option value="busy" ${d.availability_status === 'busy' ? 'selected' : ''}>في توصيل (busy)</option>
-              <option value="offline" ${d.availability_status === 'offline' ? 'selected' : ''}>غير متصل (offline)</option>
+              <option value="online" ${d.availability_status === 'online' ? 'selected' : ''}>متاح الآن</option>
+              <option value="busy" ${d.availability_status === 'busy' ? 'selected' : ''}>في توصيل</option>
+              <option value="offline" ${d.availability_status === 'offline' ? 'selected' : ''}>غير متصل</option>
             </select>
           </div>
         </div>
@@ -2161,76 +3146,8 @@
     document.getElementById('detail-modal').showModal();
   }
 
-  function renderSupportTicketCardHtml(t) {
-    const msgs = t.messages || [];
-    const isRestaurant = t.participant_type === 'restaurant' || (!t.driver_id && !!t.restaurant_id);
-    const participantLabel = isRestaurant
-      ? `المطعم: ${esc(t.restaurant_name || t.participant_name || 'مطعم')}`
-      : `المندوب: ${esc(t.driver_name || t.participant_name || 'مندوب')}`;
-    const roleBadge = isRestaurant
-      ? `<span class="badge badge-purple" style="margin-inline-start:6px;">مطعم</span>`
-      : `<span class="badge badge-orange" style="margin-inline-start:6px;">مندوب</span>`;
-    return `
-      <article class="entity-card">
-        <div class="entity-head">
-          <div class="entity-title-row">
-            ${isRestaurant ? restLogoHtml(t.restaurant_logo_url, t.restaurant_name || 'مطعم') : ''}
-            <div class="entity-meta">
-              <strong>${esc(t.subject || (isRestaurant ? 'دعم فني للمطعم' : 'تذكرة دعم فني'))}${roleBadge}</strong>
-              <small>${participantLabel} • ${fmtTime(t.updated_at)}</small>
-            </div>
-          </div>
-          <span class="badge ${t.status === 'resolved' || t.status === 'closed' ? 'badge-green' : 'badge-orange'}">${esc(t.status)}</span>
-        </div>
-        <div class="chat-box">
-          ${msgs.map(m => `<div class="chat-bubble ${(m.sender_role === 'driver' || m.sender_role === 'restaurant') ? 'driver' : 'support'}">${esc(m.message_text)}</div>`).join('')}
-        </div>
-        <form class="ticket-reply-form" data-tid="${esc(t.id)}" style="display:flex;gap:0.4rem;">
-          <input class="input" required placeholder="${isRestaurant ? 'اكتب ردك للمطعم هنا...' : 'اكتب ردك للمندوب هنا...'}">
-          <button type="submit" class="btn btn-sm btn-primary">إرسال</button>
-        </form>
-        <div class="entity-actions">
-          <button type="button" class="btn btn-sm btn-outline" data-t-close="${esc(t.id)}">إغلاق التذكرة</button>
-          <button type="button" class="btn btn-sm btn-danger" data-t-del="${esc(t.id)}">حذف</button>
-        </div>
-      </article>`;
-  }
-
-  function bindSupportTicketEvents(root) {
-    root.querySelectorAll('.ticket-reply-form').forEach(f => f.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const inp = f.querySelector('input');
-      const btn = f.querySelector('button[type="submit"]');
-      const text = inp.value.trim();
-      if (!text) return;
-      const tid = f.dataset.tid;
-      await runAction('support_reply', { ticketId: tid, message_text: text }, 'تم إرسال الرد فوراً ✓', {
-        triggerEl: btn,
-        optimisticFn: () => {
-          const t = state.supportTickets.find(x => x.id === tid);
-          if (t) { t.messages = t.messages || []; t.messages.push({ sender_role: 'admin', message_text: text, created_at: new Date().toISOString() }); }
-        }
-      });
-    }));
-    root.querySelectorAll('[data-t-close]').forEach(b => b.addEventListener('click', () => {
-      const tid = b.dataset.tClose;
-      runAction('support_status', { ticketId: tid, status: 'resolved' }, 'تم إغلاق التذكرة ✓', {
-        triggerEl: b,
-        optimisticFn: () => { const t = state.supportTickets.find(x => x.id === tid); if (t) t.status = 'resolved'; }
-      });
-    }));
-    root.querySelectorAll('[data-t-del]').forEach(b => b.addEventListener('click', () => {
-      if (!confirm('حذف تذكرة الدعم ورسائلها نهائياً؟')) return;
-      const tid = b.dataset.tDel;
-      runAction('support_delete', { ticketId: tid }, 'تم حذف التذكرة ✓', {
-        triggerEl: b,
-        optimisticFn: () => { state.supportTickets = state.supportTickets.filter(x => x.id !== tid); }
-      });
-    }));
-  }
-
   // ============================================================================
-  // 4. PARTNERS (RESTAURANTS + SUPERMARKETS + BRANCHES + DOCS + NOTES + WEB APPS)
+  // 4. PARTNERS (RESTAURANTS + SUPERMARKETS + LOGO & STOREFRONT + BRANCHES)
   // ============================================================================
   function renderPartnersView(root) {
     const tab = subTab.partners;
@@ -2257,24 +3174,23 @@
         <button type="button" class="subtab-pill ${tab === 'restaurants' ? 'active' : ''}" data-pt="restaurants">مطاعم</button>
         <button type="button" class="subtab-pill ${tab === 'supermarkets' ? 'active' : ''}" data-pt="supermarkets">سوبر ماركت</button>
         <button type="button" class="subtab-pill ${tab === 'pending' ? 'active' : ''}" data-pt="pending">بانتظار المراجعة <span class="subtab-count">${pendingCount}</span></button>
-        <button type="button" class="subtab-pill ${tab === 'support' ? 'active' : ''}" data-pt="support">دعم المطاعم <span class="subtab-count">${openRestTickets}</span></button>
         <button type="button" class="subtab-pill ${tab === 'web' ? 'active' : ''}" data-pt="web">طلبات الموقع <span class="subtab-count">${webPartnerApps.length}</span></button>
+        <button type="button" class="subtab-pill" id="jump-rest-support-btn">فتح شات دعم المطاعم ↗ <span class="subtab-count">${openRestTickets}</span></button>
       </div>
       <input type="search" class="input" id="partners-mobile-search" value="${esc(searchText)}" placeholder="ابحث باسم المطعم أو السوبر ماركت أو الهاتف...">
       ${tab === 'web'
         ? (webPartnerApps.length === 0
             ? `<div class="empty-card"><strong>لا توجد طلبات انضمام شركاء من الموقع حالياً</strong></div>`
             : `<div class="entity-grid">${webPartnerApps.map(renderWebAppCardHtml).join('')}</div>`)
-        : tab === 'support'
-        ? (restaurantTickets.length === 0
-            ? `<div class="empty-card"><strong>لا توجد محادثات دعم من المطاعم حالياً</strong><small>أي مطعم يراسل الدعم الفني من تطبيق سِكّة فود ستظهر محادثته هنا للرد الفوري.</small></div>`
-            : `<div class="entity-grid">${restaurantTickets.map(renderSupportTicketCardHtml).join('')}</div>`)
         : (list.length === 0
             ? `<div class="empty-card"><strong>لا يوجد شركاء مسجّلون في هذا القسم بعد</strong><small>أي مطعم أو سوبر ماركت يسجّل من تطبيق سِكّة مطاعم سيظهر هنا فوراً بكامل أوراقه وفروعه.</small></div>`
             : `<div class="entity-grid">${list.map(renderPartnerCardHtml).join('')}</div>`)}`;
 
     root.querySelectorAll('[data-pt]').forEach(b => b.addEventListener('click', () => { subTab.partners = b.dataset.pt; renderPartnersView(root); }));
+    root.querySelector('#jump-rest-support-btn')?.addEventListener('click', () => navigateView('restaurant-support'));
     root.querySelector('#partners-mobile-search')?.addEventListener('input', (e) => { searchText = e.target.value; renderPartnersView(root); });
+
+    bindZoomableMedia(root);
 
     root.querySelectorAll('[data-rest-doc-open]').forEach(el => {
       el.addEventListener('click', () => {
@@ -2309,6 +3225,10 @@
           openPartnerEditModal(rid);
         } else if (act === 'add_branch') {
           openAddBranchModal(rid);
+        } else if (act === 'chat') {
+          const t = state.supportTickets.find(x => x.restaurant_id === rid);
+          if (t) subTab.restaurantSupportTicketId = t.id;
+          navigateView('restaurant-support');
         } else if (act === 'internal_note') {
           if (!r?.latest_request?.id) return toast('لا يوجد طلب تسجيل مرتبط لإضافة ملاحظة عليه', 'orange');
           const note = prompt('ملاحظة إدارية داخلية (لا تظهر للمطعم):', '');
@@ -2340,7 +3260,6 @@
     }));
 
     bindWebAppEvents(root);
-    bindSupportTicketEvents(root);
   }
 
   function renderPartnerCardHtml(r) {
@@ -2351,7 +3270,7 @@
       <article class="entity-card">
         <div class="entity-head">
           <div class="entity-title-row">
-            ${restLogoHtml(r.logo_signed_url, r.name_ar)}
+            ${restMediaPairHtml(r.logo_signed_url, r.storefront_signed_url, r.name_ar)}
             <div class="entity-meta">
               <strong>${esc(r.name_ar)}</strong>
               <small>${esc(r.category_ar || 'مطعم')} • المالك: ${esc(r.owner_full_name_ar || '—')}</small>
@@ -2360,7 +3279,7 @@
           ${statusBadge(r.verification_status)}
         </div>
         <div class="entity-info-chips">
-          <a class="info-chip" href="tel:${esc(r.contact_phone || '')}" dir="ltr">${esc(r.contact_phone || '')}</a>
+          ${r.contact_phone ? `<a class="info-chip" href="tel:${esc(r.contact_phone)}" dir="ltr" style="color:#15803D;font-weight:800;">اتصال: ${esc(r.contact_phone)}</a>` : ''}
           ${r.email ? `<span class="info-chip" dir="ltr">${esc(r.email)}</span>` : ''}
           <span class="info-chip">${r.is_active ? 'نشط ✓' : 'متوقف'}</span>
           <span class="info-chip">${branches.length} فرع</span>
@@ -2404,6 +3323,7 @@
         <div class="entity-actions">
           ${r.verification_status !== 'APPROVED' ? `<button type="button" class="btn btn-sm btn-success" data-rest-act="${esc(r.id)}::APPROVED">اعتماد وتفعيل ✓</button>` : ''}
           <button type="button" class="btn btn-sm btn-orange" data-rest-act="${esc(r.id)}::NEEDS_CORRECTION">طلب تعديل</button>
+          <button type="button" class="btn btn-sm btn-outline" data-rest-act="${esc(r.id)}::chat">شات الدعم</button>
           <button type="button" class="btn btn-sm btn-outline" data-rest-act="${esc(r.id)}::add_branch">+ فرع</button>
           <button type="button" class="btn btn-sm btn-outline" data-rest-act="${esc(r.id)}::edit">تعديل</button>
           <button type="button" class="btn btn-sm btn-outline" data-rest-act="${esc(r.id)}::internal_note">ملاحظة</button>
@@ -2984,8 +3904,21 @@
     document.getElementById('admin-signout-btn')?.addEventListener('click', () => {
       stopFleetPolling();
       stopDashboardSync();
+      stopSupportPolling();
+      stopSupportVoiceRecording();
+      if (zonesMap) { zonesMap.destroy(); zonesMap = null; }
       window.SekkaAuth.signOut();
       toast('تم تسجيل الخروج بنجاح');
+    });
+
+    // Global delegated handler: clicking ANY avatar/logo/storefront zooms cleanly in Pro Viewer
+    document.getElementById('dash-content')?.addEventListener('click', (e) => {
+      const target = e.target?.closest?.('[data-zoom-url]');
+      if (!target || target.dataset.zoomBound) return;
+      e.stopPropagation();
+      const url = target.dataset.zoomUrl;
+      if (!url) return;
+      openDocViewer([{ id: null, kind: 'plain', url, label: target.dataset.zoomLabel || 'معاينة الصورة', ownerName: '' }], 0);
     });
 
     // Progressive fallback for <dialog closedby="any"> on browsers without native closedBy support

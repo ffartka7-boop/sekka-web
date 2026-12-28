@@ -15,8 +15,9 @@
 
   let publicState = {
     controls: window.createEmptySekkaState().appControls,
+    cities: [],
     zones: [],
-    metrics: { activePartners: 0, verifiedDrivers: 0, activeZones: 0 }
+    metrics: { activePartners: 0, verifiedDrivers: 0, activeZones: 0, activeCities: 0 }
   };
   let lang = localStorage.getItem('sekka-lang') || 'ar';
   let activeJourneyIdx = 0;
@@ -246,6 +247,7 @@
           }
         };
       }
+      if (Array.isArray(res.cities)) publicState.cities = res.cities;
       if (Array.isArray(res.zones)) publicState.zones = res.zones;
       if (res.metrics) publicState.metrics = res.metrics;
     } catch (_) {
@@ -268,10 +270,25 @@
       return;
     }
 
+    // Keep hero & mobile sticky glowing download buttons synced with live releases
+    ['partnerApp', 'deliveryApp'].forEach(key => {
+      const app = rel[key];
+      const liveHref = app?.downloadUrl || app?.storeUrl || '';
+      document.querySelectorAll(`[data-apk-trigger="${key}"]`).forEach(el => {
+        if (liveHref) el.setAttribute('href', liveHref);
+        if (app?.fileName) el.setAttribute('download', app.fileName);
+      });
+    });
+    const foodVer = document.getElementById('hero-food-ver');
+    if (foodVer && rel.partnerApp?.version) foodVer.textContent = `للمطاعم والسوبر ماركت • إصدار ${rel.partnerApp.version}`;
+    const drvVer = document.getElementById('hero-drv-ver');
+    if (drvVer && rel.deliveryApp?.version) drvVer.textContent = `للمناديب • إصدار ${rel.deliveryApp.version} — مباشر`;
+
     grid.innerHTML = cards.map(c => {
       const app = c.data;
       const href = app.downloadUrl || app.storeUrl || '';
       const hasDirect = Boolean(href);
+      const glowCls = c.iconClass ? 'orange' : 'purple';
       return `<article class="download-card">
         <div class="download-card-head">
           <div class="download-app-icon ${c.iconClass}">
@@ -286,17 +303,21 @@
         <div style="display:flex;flex-wrap:wrap;gap:0.5rem;font-size:0.78rem;color:var(--text-muted);font-weight:700;">
           <span class="badge badge-neutral num">الإصدار ${esc(app.version || '1.0.0')}</span>
           ${app.sizeLabel ? `<span class="badge badge-neutral num">${esc(app.sizeLabel)}</span>` : ''}
-          <span class="badge badge-neutral">Android</span>
+          <span class="badge badge-green">تحميل مباشر وآمن ✓</span>
         </div>
-        <div style="display:flex;flex-wrap:wrap;gap:0.65rem;padding-top:0.25rem;">
+        <div style="display:grid;gap:0.5rem;padding-top:0.25rem;">
           ${hasDirect
-            ? `<a href="${esc(href)}" download="${esc(app.fileName || 'sekka-app.apk')}" target="_blank" rel="noopener" class="btn ${c.btnClass} btn-sm">تنزيل التطبيق الآن</a>`
+            ? `<a href="${esc(href)}" download="${esc(app.fileName || 'sekka-app.apk')}" data-apk-trigger="${c.key}" target="_blank" rel="noopener" class="glow-dl-btn ${glowCls} wide">
+                <span class="glow-dl-icon" style="inline-size:32px;block-size:32px;font-size:1rem;" aria-hidden="true">⬇</span>
+                <span>تنزيل وتثبيت التطبيق مباشرة</span>
+              </a>`
             : `<button type="button" class="btn ${c.btnClass} btn-sm" data-download-soon="${esc(app.name)}">سيتم إتاحة رابط التنزيل قريباً</button>`}
-          ${app.storeUrl && app.downloadUrl ? `<a href="${esc(app.storeUrl)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">رابط المتجر</a>` : ''}
+          ${app.storeUrl && app.downloadUrl ? `<a href="${esc(app.storeUrl)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="justify-self:center;">رابط احتياطي للتحميل</a>` : ''}
         </div>
       </article>`;
     }).join('');
 
+    bindApkDownloadTriggers(grid);
     grid.querySelectorAll('[data-download-soon]').forEach(btn => {
       btn.addEventListener('click', () => {
         toast(`سيتم نشر رابط تنزيل «${btn.dataset.downloadSoon}» قريباً من الإدارة.`, 'orange');
@@ -304,10 +325,35 @@
     });
   }
 
+  function openInstallGuideModal(appKey) {
+    const app = (publicState.controls.app_releases || {})[appKey] || {};
+    const href = app.downloadUrl || app.storeUrl || '';
+    const dlg = document.getElementById('install-guide-modal');
+    if (!dlg) return;
+    document.getElementById('ig-app-name').textContent = app.name || (appKey === 'deliveryApp' ? 'تطبيق سِكّة توصيل' : 'تطبيق سِكّة فود');
+    const retryBtn = document.getElementById('ig-direct-retry');
+    const backupBtn = document.getElementById('ig-backup-link');
+    if (retryBtn) { retryBtn.href = href || '#'; retryBtn.download = app.fileName || 'sekka.apk'; }
+    if (backupBtn) { backupBtn.href = app.storeUrl || href || '#'; backupBtn.hidden = !(app.storeUrl || href); }
+    dlg.showModal();
+  }
+
+  function bindApkDownloadTriggers(rootEl) {
+    if (!rootEl) return;
+    rootEl.querySelectorAll('[data-apk-trigger]').forEach(el => {
+      if (el.dataset.igBound) return;
+      el.dataset.igBound = '1';
+      el.addEventListener('click', () => {
+        const key = el.dataset.apkTrigger;
+        setTimeout(() => openInstallGuideModal(key), 250);
+      });
+    });
+  }
+
   const DEFAULT_FAQS = [
     { q: 'كيف أسجّل مطعمي أو السوبر ماركت في منظومة سِكّة؟', a: 'اضغط «سجّل مطعمك أو السوبر ماركت»، ارفع صور المستندات المطلوبة وحدد موقع الفرع على الخريطة ليتم مراجعة طلبك وتفعيله.' },
     { q: 'ما هي المستندات المطلوبة للانضمام كمندوب توصيل؟', a: 'صورة شخصية واضحة، صورة البطاقة الشخصية (وجه وظهر)، رخصة القيادة (وجه وظهر)، ورخصة المركبة (وجه وظهر).' },
-    { q: 'كيف أتابع الطلبات وأضمن أمان التسليم؟', a: 'تعتمد سِكّة على تتبع مباشر على الخريطة وتحقق مزدوج بأكواد الاستلام والتسليم لضمان وصول كل طلب بأمان.' }
+    { q: 'كيف أثبّت التطبيق بعد تحميله مباشرة على هاتفي؟', a: 'افتح الملف بعد اكتمال التحميل، وإذا طلب الهاتف صلاحية «تثبيت التطبيقات من هذا المصدر»، اضغط الإعدادات وفعّل السماح ثم اضغط تثبيت وافتح التطبيق فوراً.' }
   ];
 
   function applyCmsConfig() {
@@ -339,7 +385,8 @@
 
     document.getElementById('pub-stat-partners').textContent = String(publicState.metrics.activePartners || 0);
     document.getElementById('pub-stat-drivers').textContent = String(publicState.metrics.verifiedDrivers || 0);
-    document.getElementById('pub-stat-zones').textContent = String(publicState.metrics.activeZones || 0);
+    const activePlacesCount = (publicState.metrics.activeZones || 0) + (publicState.metrics.activeCities || (publicState.cities || []).length || 0);
+    document.getElementById('pub-stat-zones').textContent = String(activePlacesCount);
 
     for (const [key, visible] of Object.entries(cms.sections || {})) {
       const sec = document.getElementById(key);
@@ -348,9 +395,13 @@
 
     const cov = document.getElementById('cms-coverage-list');
     if (cov) {
-      cov.innerHTML = publicState.zones.length
-        ? publicState.zones.map(z => `<li>${esc(z.name_ar)} ${z.city_ar ? '— ' + esc(z.city_ar) : ''}</li>`).join('')
-        : `<li>سيتم إعلان مناطق التغطية فور التفعيل</li>`;
+      const items = [
+        ...(publicState.cities || []).slice(0, 8).map(c => `${c.name_ar} (${c.governorate_ar})`),
+        ...(publicState.zones || []).slice(0, 6).map(z => `${z.name_ar}${z.city_ar ? ' — ' + z.city_ar : ''}`)
+      ];
+      cov.innerHTML = items.length
+        ? items.map(txt => `<li>${esc(txt)}</li>`).join('')
+        : `<li>القاهرة والجيزة — جارٍ التوسّع</li>`;
     }
 
     const faqList = document.getElementById('cms-faq-list');
@@ -472,6 +523,7 @@
     applyCmsConfig();
     renderJourney();
     renderAuthUi();
+    bindApkDownloadTriggers(document);
     loadPublicConfig();
 
     if (cbSession?.error) {

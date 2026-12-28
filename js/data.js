@@ -120,6 +120,7 @@ window.createEmptySekkaState = function createEmptySekkaState() {
     },
     notifications: [],
     zones: [],
+    cities: [],
     webApplications: [],
     supportTickets: [],
     authUsers: [],
@@ -144,8 +145,8 @@ window.createEmptySekkaState = function createEmptySekkaState() {
         sections: { ecosystem: true, downloads: true, journey: true, security: true, faq: true }
       },
       app_releases: {
-        partnerApp: { name: 'سِكّة فود للمطاعم والسوبر ماركت', version: '8.1.0', downloadUrl: 'https://github.com/ffartka7-boop/sekka-food/releases/download/v8.1.0/sekka-food-v8.1.0-debug.apk', storeUrl: '', fileName: 'sekka-food-v8.1.0-debug.apk', sizeLabel: '', changelog: 'توحيد الكود المزدوج للطلب بآخر ٣ أرقام غير متكررة + أكواد الاسترجاع ولوجو المطعم عالي الدقة وشات الدعم المباشر', published: true, updatedAt: '' },
-        deliveryApp: { name: 'سِكّة توصيل (المندوب)', version: '0.9.1', downloadUrl: 'https://github.com/ffartka7-boop/sekka-delivery/releases/download/v0.9.1/sekka-delivery-v0.9.1-debug.apk', storeUrl: '', fileName: 'sekka-delivery-v0.9.1-debug.apk', sizeLabel: '56.3 MB', changelog: 'قيد الطلبين بضبابة تلقائية على الرادار + استقبال الطلب الثالث والرابع المعيّن تلقائياً من الإدارة + إثبات الصور والمحفظة اليومية والشهرية', published: true, updatedAt: '' }
+        partnerApp: { name: 'سِكّة فود للمطاعم والسوبر ماركت', version: '8.1.0', downloadUrl: 'https://drive.usercontent.google.com/download?id=1KAy6pj2UQEauLTbhll3Al9bZe9jZt6Y4&export=download&confirm=t', storeUrl: 'https://drive.google.com/file/d/1KAy6pj2UQEauLTbhll3Al9bZe9jZt6Y4/view', fileName: 'sekka-food-v8.1.0-debug.apk', sizeLabel: '63.0 MB', changelog: 'توحيد الكود المزدوج للطلب بآخر ٣ أرقام غير متكررة + مزامنة لحظية شاملة + أكواد الاسترجاع ولوجو المطعم عالي الدقة', published: true, updatedAt: '' },
+        deliveryApp: { name: 'سِكّة توصيل (المندوب)', version: '0.9.1', downloadUrl: 'https://drive.usercontent.google.com/download?id=1QRIJ1Kma85k0RaKQduaXroWRJBr5GOo9&export=download&confirm=t', storeUrl: 'https://drive.google.com/file/d/1QRIJ1Kma85k0RaKQduaXroWRJBr5GOo9/view', fileName: 'sekka-delivery-v0.9.1-debug.apk', sizeLabel: '56.3 MB', changelog: 'قيد الطلبين بضبابة تلقائية على الرادار + استقبال الطلب الثالث والرابع المعيّن تلقائياً من الإدارة + إثبات الصور والمحفظة اليومية والشهرية', published: true, updatedAt: '' }
       }
     },
     platformSettings: {
