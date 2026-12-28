@@ -93,6 +93,7 @@
   let isBootstrapped = false;
   let activeMap = null;
   let fleetPollTimer = null;
+  let dashboardSyncTimer = null;
   let mapFilters = { driverMode: 'working', showZones: true, showBranches: true, showOrders: true };
 
   // Pro Document Viewer State
@@ -269,6 +270,21 @@
     }
   }
 
+  function stopDashboardSync() {
+    if (dashboardSyncTimer) { clearInterval(dashboardSyncTimer); dashboardSyncTimer = null; }
+  }
+
+  function startDashboardSync() {
+    stopDashboardSync();
+    dashboardSyncTimer = setInterval(() => {
+      if (document.hidden || isLoading || !isBootstrapped || currentView === 'map') return;
+      if (document.querySelector('dialog[open]')) return;
+      const ae = document.activeElement;
+      if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.id !== 'global-search-input') return;
+      loadLiveBootstrap(true);
+    }, 15000);
+  }
+
   function stopFleetPolling() {
     if (fleetPollTimer) { clearInterval(fleetPollTimer); fleetPollTimer = null; }
   }
@@ -322,11 +338,13 @@
         dash.hidden = false;
         renderOwnerSidebarCard(session);
         if (!isBootstrapped) loadLiveBootstrap();
+        startDashboardSync();
         return;
       }
     }
 
     stopFleetPolling();
+    stopDashboardSync();
     if (activeMap) { activeMap.destroy(); activeMap = null; }
     isBootstrapped = false;
     dash.hidden = true;
@@ -2965,6 +2983,7 @@
     document.getElementById('dash-theme-btn')?.addEventListener('click', toggleTheme);
     document.getElementById('admin-signout-btn')?.addEventListener('click', () => {
       stopFleetPolling();
+      stopDashboardSync();
       window.SekkaAuth.signOut();
       toast('تم تسجيل الخروج بنجاح');
     });
