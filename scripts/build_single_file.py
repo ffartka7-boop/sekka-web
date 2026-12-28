@@ -5,7 +5,7 @@ import pathlib
 import re
 import sys
 
-ROOT = pathlib.Path('/home/antigravity/sekka-web')
+ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'dist' / 'لوحه تحكم سكا.html'
 OUT.parent.mkdir(parents=True, exist_ok=True)
 

@@ -7,7 +7,7 @@ import pathlib
 import sys
 import zipfile
 
-ROOT = pathlib.Path('/home/antigravity/sekka-web')
+ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'dist' / 'موقع ويب سكة.zip'
 OUT.parent.mkdir(parents=True, exist_ok=True)
 

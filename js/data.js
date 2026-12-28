@@ -17,24 +17,28 @@ window.SEKKA_ORDER_STATUS_META = {
   HEADING_TO_CUSTOMER:          { labelAr: 'في الطريق للعميل',        badge: 'purple' },
   DELIVERED:                    { labelAr: 'تم التسليم',              badge: 'green'  },
   COMPLETED:                    { labelAr: 'مكتمل',                   badge: 'green'  },
+  RETURNING_TO_RESTAURANT:      { labelAr: 'جاري الإرجاع للفرع',      badge: 'orange' },
+  RETURNED_TO_RESTAURANT:       { labelAr: 'تم الاسترجاع للفرع',      badge: 'red'    },
   CANCELLED:                    { labelAr: 'ملغي',                    badge: 'red'    }
 };
 
 window.SEKKA_NEXT_ORDER_STATUS = {
   SEARCHING_FOR_DRIVER:         ['ACCEPTED', 'CANCELLED'],
   SEARCHING_DRIVER:             ['ACCEPTED', 'CANCELLED'],
-  ACCEPTED:                     ['DRIVER_HEADING_TO_RESTAURANT', 'CANCELLED'],
-  DRIVER_ACCEPTED:              ['DRIVER_HEADING_TO_RESTAURANT', 'CANCELLED'],
-  DRIVER_HEADING_TO_RESTAURANT: ['DRIVER_ARRIVED_AT_RESTAURANT', 'CANCELLED'],
-  DRIVER_ARRIVED_AT_RESTAURANT: ['PICKED_UP', 'CANCELLED'],
-  DRIVER_ARRIVED_RESTAURANT:    ['PICKED_UP', 'CANCELLED'],
-  PICKED_UP:                    ['DRIVER_HEADING_TO_CUSTOMER', 'DELIVERED'],
-  DRIVER_HEADING_TO_CUSTOMER:   ['DELIVERED'],
-  HEADING_TO_CUSTOMER:          ['DELIVERED'],
+  ACCEPTED:                     ['DRIVER_HEADING_TO_RESTAURANT', 'SEARCHING_FOR_DRIVER', 'CANCELLED'],
+  DRIVER_ACCEPTED:              ['DRIVER_HEADING_TO_RESTAURANT', 'SEARCHING_FOR_DRIVER', 'CANCELLED'],
+  DRIVER_HEADING_TO_RESTAURANT: ['DRIVER_ARRIVED_AT_RESTAURANT', 'SEARCHING_FOR_DRIVER', 'CANCELLED'],
+  DRIVER_ARRIVED_AT_RESTAURANT: ['PICKED_UP', 'SEARCHING_FOR_DRIVER', 'CANCELLED'],
+  DRIVER_ARRIVED_RESTAURANT:    ['PICKED_UP', 'SEARCHING_FOR_DRIVER', 'CANCELLED'],
+  PICKED_UP:                    ['DRIVER_HEADING_TO_CUSTOMER', 'DELIVERED', 'RETURNING_TO_RESTAURANT'],
+  DRIVER_HEADING_TO_CUSTOMER:   ['DELIVERED', 'RETURNING_TO_RESTAURANT'],
+  HEADING_TO_CUSTOMER:          ['DELIVERED', 'RETURNING_TO_RESTAURANT'],
+  RETURNING_TO_RESTAURANT:      ['RETURNED_TO_RESTAURANT'],
   DELIVERED:                    ['COMPLETED']
 };
 
 window.SEKKA_DRIVER_DOC_LABELS = {
+  profile_photo:         'الصورة الشخصية',
   personal_photo:        'الصورة الشخصية',
   national_id_front:     'البطاقة الشخصية (وجه)',
   national_id_back:      'البطاقة الشخصية (ظهر)',
@@ -65,6 +69,8 @@ window.SEKKA_DOC_STATUS_META = {
   pending:                 { labelAr: 'بانتظار المراجعة', badge: 'orange' },
   UPLOADED_PENDING_REVIEW: { labelAr: 'بانتظار المراجعة', badge: 'orange' },
   PENDING_REVIEW:          { labelAr: 'بانتظار المراجعة', badge: 'orange' },
+  PENDING_RETURN:          { labelAr: 'جاري الإرجاع للفرع', badge: 'orange' },
+  CONFIRMED_RETURNED:      { labelAr: 'تم تأكيد الإرجاع بالكود', badge: 'green' },
   NOT_PROCESSED:           { labelAr: 'لم يُراجع بعد',    badge: 'muted'  },
   MATCHED:                 { labelAr: 'متطابق',           badge: 'green'  },
   MISMATCH_FLAGGED:        { labelAr: 'فرق في المبلغ',    badge: 'red'    },
@@ -103,6 +109,8 @@ window.createEmptySekkaState = function createEmptySekkaState() {
     restaurantLedger: [],
     restaurantSettlements: [],
     driverSettlements: [],
+    driverChangeRequests: [],
+    returnRequests: [],
     notifications: [],
     zones: [],
     webApplications: [],
@@ -130,7 +138,7 @@ window.createEmptySekkaState = function createEmptySekkaState() {
       },
       app_releases: {
         partnerApp: { name: 'سِكّة للمطاعم والسوبر ماركت', version: '1.0.0', downloadUrl: '', storeUrl: '', fileName: '', sizeLabel: '', changelog: '', published: true, updatedAt: '' },
-        deliveryApp: { name: 'سِكّة توصيل (المندوب)', version: '1.0.0', downloadUrl: '', storeUrl: '', fileName: '', sizeLabel: '', changelog: '', published: true, updatedAt: '' }
+        deliveryApp: { name: 'سِكّة توصيل (المندوب)', version: '0.9.0', downloadUrl: 'https://github.com/ffartka7-boop/sekka-delivery/releases/download/v0.9.0/sekka-delivery-v0.9.0-debug.apk', storeUrl: '', fileName: 'sekka-delivery-v0.9.0-debug.apk', sizeLabel: '56.3 MB', changelog: 'قيد الطلبين مع ضبابة الرادار + التعيين الإداري التلقائي للطلب الثالث والرابع + إثبات الصور والمحفظة اليومية والشهرية', published: true, updatedAt: '' }
       }
     },
     platformSettings: {
