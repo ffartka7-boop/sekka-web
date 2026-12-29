@@ -30,54 +30,183 @@ function getAdminClient() {
     }
   });
 }
+const WEB_SESSION_TTL_MS = 30 * 86400 * 1000;
+function toBase64Url(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+function fromBase64Url(str: string): Uint8Array {
+  const b64 = str.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((str.length + 3) % 4);
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+async function getWebSessionHmacKey(): Promise<CryptoKey | null> {
+  const rawSecret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  if (!rawSecret) return null;
+  const keyBytes = new TextEncoder().encode(`sekka-web-session-v1:${rawSecret}`);
+  return await crypto.subtle.importKey(
+    "raw",
+    keyBytes,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign", "verify"]
+  );
+}
+async function issueWebSessionToken(email: string, name: string, picture: string) {
+  const key = await getWebSessionHmacKey();
+  if (!key) return { sessionToken: "", sessionExp: 0 };
+  const now = Date.now();
+  const exp = now + WEB_SESSION_TTL_MS;
+  const payload = { v: 1, email, name, picture, iat: now, exp };
+  const payloadB64 = toBase64Url(new TextEncoder().encode(JSON.stringify(payload)));
+  const sigBuf = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(`skw1.${payloadB64}`)
+  );
+  const sigB64 = toBase64Url(new Uint8Array(sigBuf));
+  return {
+    sessionToken: `skw1.${payloadB64}.${sigB64}`,
+    sessionExp: exp
+  };
+}
+async function verifyWebSessionToken(token: string) {
+  const parts = token.split(".");
+  if (parts.length !== 3 || parts[0] !== "skw1" || !parts[1] || !parts[2]) {
+    return { ok: false, error: "INVALID_SESSION_TOKEN_FORMAT" };
+  }
+  const key = await getWebSessionHmacKey();
+  if (!key) return { ok: false, error: "SERVER_KEY_UNAVAILABLE" };
+  try {
+    const sigBytes = fromBase64Url(parts[2]);
+    const valid = await crypto.subtle.verify(
+      "HMAC",
+      key,
+      sigBytes,
+      new TextEncoder().encode(`skw1.${parts[1]}`)
+    );
+    if (!valid) return { ok: false, error: "INVALID_SESSION_SIGNATURE" };
+    const payloadJson = new TextDecoder().decode(fromBase64Url(parts[1]));
+    const payload = JSON.parse(payloadJson);
+    const email = String(payload?.email || "").trim().toLowerCase();
+    const exp = Number(payload?.exp || 0);
+    const iat = Number(payload?.iat || 0);
+    if (payload?.v !== 1 || !email || !exp) {
+      return { ok: false, error: "INVALID_SESSION_PAYLOAD" };
+    }
+    if (exp < Date.now()) {
+      return { ok: false, error: "SESSION_TOKEN_EXPIRED" };
+    }
+    return {
+      ok: true,
+      email,
+      name: String(payload?.name || email.split("@")[0]),
+      picture: String(payload?.picture || ""),
+      iat,
+      exp
+    };
+  } catch (_) {
+    return { ok: false, error: "MALFORMED_SESSION_TOKEN" };
+  }
+}
 async function verifyGoogleAdmin(req, sb) {
   const authHeader = req.headers.get("authorization") || req.headers.get("Authorization") || "";
-  const idToken = authHeader.replace(/^Bearer\s+/i, "").trim();
-  if (!idToken || idToken.split(".").length !== 3) {
+  const bearerToken = authHeader.replace(/^Bearer\s+/i, "").trim();
+  if (!bearerToken || bearerToken.split(".").length !== 3) {
     return {
       ok: false,
       status: 401,
       error: "MISSING_OR_INVALID_TOKEN"
     };
   }
-  const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
-  if (!verifyRes.ok) {
-    return {
-      ok: false,
-      status: 401,
-      error: "GOOGLE_TOKEN_VERIFICATION_FAILED"
-    };
+  let email = "";
+  let name = "";
+  let picture = "";
+  let tokenIssuedAtMs = Date.now();
+  if (bearerToken.startsWith("skw1.")) {
+    const verifiedSession = await verifyWebSessionToken(bearerToken);
+    if (!verifiedSession.ok) {
+      return {
+        ok: false,
+        status: 401,
+        error: verifiedSession.error
+      };
+    }
+    email = verifiedSession.email;
+    name = verifiedSession.name;
+    picture = verifiedSession.picture;
+    tokenIssuedAtMs = verifiedSession.iat || 0;
+  } else {
+    const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(bearerToken)}`);
+    if (!verifyRes.ok) {
+      return {
+        ok: false,
+        status: 401,
+        error: "GOOGLE_TOKEN_VERIFICATION_FAILED"
+      };
+    }
+    const info = await verifyRes.json();
+    if (!info || info.aud !== GOOGLE_WEB_CLIENT_ID) {
+      return {
+        ok: false,
+        status: 401,
+        error: "GOOGLE_TOKEN_AUD_MISMATCH"
+      };
+    }
+    const verified = info.email_verified === true || info.email_verified === "true";
+    if (!verified || !info.email) {
+      return {
+        ok: false,
+        status: 401,
+        error: "EMAIL_NOT_VERIFIED"
+      };
+    }
+    if (info.exp && Number(info.exp) * 1000 < Date.now()) {
+      return {
+        ok: false,
+        status: 401,
+        error: "TOKEN_EXPIRED"
+      };
+    }
+    email = String(info.email).trim().toLowerCase();
+    name = String(info.name || email.split("@")[0]);
+    picture = String(info.picture || "");
+    tokenIssuedAtMs = info.iat ? Number(info.iat) * 1000 : Date.now();
   }
-  const info = await verifyRes.json();
-  if (!info || info.aud !== GOOGLE_WEB_CLIENT_ID) {
-    return {
-      ok: false,
-      status: 401,
-      error: "GOOGLE_TOKEN_AUD_MISMATCH"
-    };
-  }
-  const verified = info.email_verified === true || info.email_verified === "true";
-  if (!verified || !info.email) {
-    return {
-      ok: false,
-      status: 401,
-      error: "EMAIL_NOT_VERIFIED"
-    };
-  }
-  if (info.exp && Number(info.exp) * 1000 < Date.now()) {
-    return {
-      ok: false,
-      status: 401,
-      error: "TOKEN_EXPIRED"
-    };
-  }
-  const email = String(info.email).trim().toLowerCase();
-  const name = String(info.name || email.split("@")[0]);
-  const picture = String(info.picture || "");
   const emailHash = await sha256Hex(email);
-  if (OWNER_EMAIL_HASHES.has(emailHash)) {
+  const isPlatformOwner = OWNER_EMAIL_HASHES.has(emailHash);
+  if (!isPlatformOwner) {
+    try {
+      const { data: profRows } = await sb.from("profiles").select("is_banned, force_logout_after").ilike("email", email).limit(5);
+      if (Array.isArray(profRows) && profRows.length > 0) {
+        if (profRows.some((p)=>Boolean(p?.is_banned))) {
+          return {
+            ok: false,
+            status: 401,
+            error: "ACCOUNT_BANNED"
+          };
+        }
+        const forcedAt = profRows
+          .map((p)=>p?.force_logout_after ? Date.parse(String(p.force_logout_after)) : 0)
+          .filter((ts)=>Number.isFinite(ts) && ts > 0);
+        if (forcedAt.length > 0 && tokenIssuedAtMs > 0 && Math.max(...forcedAt) > tokenIssuedAtMs + 2000) {
+          return {
+            ok: false,
+            status: 401,
+            error: "SESSION_REVOKED"
+          };
+        }
+      }
+    } catch (_) {}
+  }
+  if (isPlatformOwner) {
+    const minted = await issueWebSessionToken(email, name, picture);
     return {
       ok: true,
+      ...minted,
       me: {
         email,
         name,
@@ -93,11 +222,14 @@ async function verifyGoogleAdmin(req, sb) {
   }
   const { data: adm } = await sb.from("platform_admins").select("*").ilike("email", email).eq("is_active", true).maybeSingle();
   if (adm) {
+    const resolvedName = adm.display_name || name;
+    const minted = await issueWebSessionToken(email, resolvedName, picture);
     return {
       ok: true,
+      ...minted,
       me: {
         email,
-        name: adm.display_name || name,
+        name: resolvedName,
         picture,
         isOwner: false,
         canAccessAdmin: true,
@@ -111,8 +243,10 @@ async function verifyGoogleAdmin(req, sb) {
       }
     };
   }
+  const minted = await issueWebSessionToken(email, name, picture);
   return {
     ok: true,
+    ...minted,
     me: {
       email,
       name,
@@ -1092,7 +1226,9 @@ Deno.serve(async (req)=>{
     if (action === "whoami") {
       return jsonResp({
         ok: true,
-        me
+        me,
+        sessionToken: auth.sessionToken || "",
+        sessionExp: auth.sessionExp || 0
       });
     }
     if (!me.canAccessAdmin) {
@@ -1102,7 +1238,12 @@ Deno.serve(async (req)=>{
       }, 403);
     }
     if (action === "bootstrap") {
-      return jsonResp(await buildBootstrapPayload(sb, me));
+      const bootstrapPayload = await buildBootstrapPayload(sb, me);
+      return jsonResp({
+        ...bootstrapPayload,
+        sessionToken: auth.sessionToken || "",
+        sessionExp: auth.sessionExp || 0
+      });
     }
     if (action === "fleet_live") {
       const ACTIVE_ORDER_STATUSES = new Set([
@@ -1210,6 +1351,8 @@ Deno.serve(async (req)=>{
       return jsonResp({
         ok: true,
         serverTime: new Date().toISOString(),
+        sessionToken: auth.sessionToken || "",
+        sessionExp: auth.sessionExp || 0,
         drivers: liveDrivers,
         activeOrders: enrichedActiveOrders,
         branches: enrichedBranches,

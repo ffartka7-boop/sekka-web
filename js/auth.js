@@ -147,17 +147,73 @@ window.SekkaAuth = (() => {
       const raw = localStorage.getItem(SESSION_KEY);
       if (!raw) return null;
       const s = JSON.parse(raw);
-      if (!s || !s.email || !s.idToken || s.verifiedByGoogle !== true) return null;
-      if (s.exp && Date.now() > s.exp) { signOut(); return null; }
+      if (!s || !s.email || (!s.sessionToken && !s.idToken) || s.verifiedByGoogle !== true) return null;
+      const now = Date.now();
+      if (s.sessionToken) {
+        const srvExp = Number(s.sessionExp || s.exp || 0);
+        if (srvExp && now > srvExp) {
+          signOut(false);
+          return null;
+        }
+      } else if (s.exp && now > s.exp) {
+        // لو الهاتف كان مغلقاً ولا يوجد اتصال بالشبكة بعد، نحتفظ بالجلسة مؤقتاً ولا نمسحها
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          return { ...s, ...resolveLocalRole(s.email, s) };
+        }
+        signOut(false);
+        return null;
+      }
       return { ...s, ...resolveLocalRole(s.email, s) };
     } catch (_) { return null; }
   }
 
-  function updateSessionRoleFromServer(me) {
+  function saveServerSession(sessionToken, sessionExp, me = null) {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) return null;
+      const cur = JSON.parse(raw);
+      if (!cur || !cur.email) return null;
+      const nextExp = Number(sessionExp || 0) || cur.sessionExp || cur.exp;
+      const rolePatch = me ? {
+        name: me.name || cur.name,
+        picture: me.picture || cur.picture,
+        isOwner: Boolean(me.isOwner),
+        isAdmin: Boolean(me.canAccessAdmin),
+        canAccessAdmin: Boolean(me.canAccessAdmin),
+        roleLabel: me.roleLabel || (me.canAccessAdmin ? 'مشرف معتمد' : 'مستخدم'),
+        permissions: Array.isArray(me.permissions) ? me.permissions : [],
+        serverVerifiedRole: true
+      } : {};
+      const updated = {
+        ...cur,
+        ...(sessionToken ? { sessionToken, sessionExp: nextExp, exp: nextExp } : {}),
+        ...rolePatch
+      };
+      localStorage.setItem(SESSION_KEY, JSON.stringify(updated));
+      const roleChanged = Boolean(
+        me && (
+          cur.canAccessAdmin !== updated.canAccessAdmin ||
+          cur.isOwner !== updated.isOwner ||
+          cur.roleLabel !== updated.roleLabel ||
+          cur.name !== updated.name ||
+          cur.picture !== updated.picture ||
+          !cur.serverVerifiedRole
+        )
+      );
+      if (roleChanged) {
+        window.dispatchEvent(new CustomEvent('sekka-auth-change', { detail: updated }));
+      }
+      return { ...updated, ...resolveLocalRole(updated.email, updated) };
+    } catch (_) { return getSession(); }
+  }
+
+  function updateSessionRoleFromServer(me, sessionToken = '', sessionExp = 0) {
     const cur = getSession();
     if (!cur || !me) return cur;
+    const nextExp = Number(sessionExp || 0) || cur.sessionExp || cur.exp;
     const updated = {
       ...cur,
+      ...(sessionToken ? { sessionToken, sessionExp: nextExp, exp: nextExp } : {}),
       name: me.name || cur.name,
       picture: me.picture || cur.picture,
       isOwner: Boolean(me.isOwner),
@@ -179,27 +235,41 @@ window.SekkaAuth = (() => {
     const cfg = loadAuthConfig();
     if (cfg.googleClientId && payload.aud && payload.aud !== cfg.googleClientId) return null;
     const email = String(payload.email).trim().toLowerCase();
-    const role = resolveLocalRole(email, null);
+    let prev = null;
+    try { prev = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch (_) {}
+    const sameEmailPrev = prev && prev.email === email ? prev : null;
+    const keepServerSession = Boolean(
+      sameEmailPrev?.sessionToken && Number(sameEmailPrev.sessionExp || 0) > Date.now()
+    );
+    const role = resolveLocalRole(email, sameEmailPrev);
+    const idTokenExp = payload.exp ? payload.exp * 1000 : Date.now() + 3600 * 1000;
     const session = {
       email,
-      name: payload.name || email.split('@')[0],
-      picture: payload.picture || '',
-      sub: payload.sub || '',
+      name: payload.name || sameEmailPrev?.name || email.split('@')[0],
+      picture: payload.picture || sameEmailPrev?.picture || '',
+      sub: payload.sub || sameEmailPrev?.sub || '',
       idToken,
+      idTokenExp,
+      sessionToken: keepServerSession ? sameEmailPrev.sessionToken : '',
+      sessionExp: keepServerSession ? sameEmailPrev.sessionExp : 0,
       verifiedByGoogle: true,
-      serverVerifiedRole: role.isOwner,
-      exp: payload.exp ? payload.exp * 1000 : Date.now() + 3600 * 1000,
+      serverVerifiedRole: Boolean(role.isOwner || sameEmailPrev?.serverVerifiedRole),
+      exp: keepServerSession ? sameEmailPrev.sessionExp : idTokenExp,
       signedInAt: new Date().toISOString(),
       ...role
     };
     try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch (_) {}
     window.dispatchEvent(new CustomEvent('sekka-auth-change', { detail: session }));
+    // استبدال رمز جوجل قصير المدة فوراً برمز جلسة خادم سِكّة الموقع لمدة ٣٠ يوماً
+    setTimeout(() => {
+      try { window.SekkaApi?.syncCurrentUserRole?.(); } catch (_) {}
+    }, 0);
     return session;
   }
 
-  function signOut() {
+  function signOut(explicitUserAction = true) {
     try { localStorage.removeItem(SESSION_KEY); } catch (_) {}
-    if (window.google?.accounts?.id) {
+    if (explicitUserAction !== false && window.google?.accounts?.id) {
       try { window.google.accounts.id.disableAutoSelect(); } catch (_) {}
     }
     window.dispatchEvent(new CustomEvent('sekka-auth-change', { detail: null }));
@@ -349,6 +419,7 @@ window.SekkaAuth = (() => {
     saveAuthConfig,
     isOwnerEmail,
     getSession,
+    saveServerSession,
     updateSessionRoleFromServer,
     signOut,
     handleGoogleOAuthCallback,

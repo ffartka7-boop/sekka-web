@@ -25,25 +25,46 @@ window.SekkaApi = (() => {
 
   async function adminCall(action, payload = {}) {
     const session = window.SekkaAuth?.getSession();
-    if (!session || !session.idToken) {
+    const bearerToken = session?.sessionToken || session?.idToken || '';
+    if (!session || !bearerToken) {
       const err = new Error('SESSION_EXPIRED');
       err.code = 'SESSION_EXPIRED';
       throw err;
     }
-    const res = await fetch(`${gatewayBase()}/sekka-admin-api`, {
+    let res = await fetch(`${gatewayBase()}/sekka-admin-api`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${session.idToken}`
+        'Authorization': `Bearer ${bearerToken}`
       },
       body: JSON.stringify({ action, ...payload })
     });
+    // لو كان رمز الجلسة قديماً ولكن رمز جوجل الأصلي لا يزال سارياً، نعيد المحاولة مرة واحدة برمز جوجل
+    if (
+      res.status === 401 &&
+      session.sessionToken &&
+      session.idToken &&
+      bearerToken === session.sessionToken &&
+      Number(session.idTokenExp || 0) > Date.now()
+    ) {
+      res = await fetch(`${gatewayBase()}/sekka-admin-api`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.idToken}`
+        },
+        body: JSON.stringify({ action, ...payload })
+      });
+    }
     const data = await res.json().catch(() => ({ ok: false, error: 'INVALID_RESPONSE' }));
     if (res.status === 401) {
-      window.SekkaAuth?.signOut();
+      window.SekkaAuth?.signOut(false);
       const err = new Error('SESSION_EXPIRED');
       err.code = 'SESSION_EXPIRED';
       throw err;
+    }
+    if (data && data.sessionToken) {
+      window.SekkaAuth?.saveServerSession?.(data.sessionToken, data.sessionExp, data.me || null);
     }
     if (res.status === 403) {
       const err = new Error(data.error || 'FORBIDDEN');
@@ -58,10 +79,16 @@ window.SekkaApi = (() => {
 
   async function syncCurrentUserRole() {
     const session = window.SekkaAuth?.getSession();
-    if (!session || !session.idToken) return null;
+    if (!session || (!session.sessionToken && !session.idToken)) return null;
     try {
       const res = await adminCall('whoami');
-      if (res.me) return window.SekkaAuth.updateSessionRoleFromServer(res.me);
+      if (res.me) {
+        return window.SekkaAuth.updateSessionRoleFromServer(
+          res.me,
+          res.sessionToken || '',
+          res.sessionExp || 0
+        );
+      }
     } catch (_) {}
     return window.SekkaAuth?.getSession();
   }
