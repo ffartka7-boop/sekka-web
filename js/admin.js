@@ -3772,11 +3772,11 @@
             <input class="input" id="ac-maint-msg" value="${esc(ac.maintenance_message_ar)}">
           </div>
           <hr style="border:0;border-top:1px solid var(--border);">
-          <h3 style="font-size:0.94rem;">إعدادات التوصيل والعمولات وسياسة الفواتير (مباشر في قاعدة البيانات)</h3>
+          <h3 style="font-size:0.94rem;">حاسبة المسافة والكيلومترات والعمولات (متزامنة لحظياً مع تطبيق سِكّة فود)</h3>
           <div class="form-grid-2">
-            <div class="field"><label>الحد الأدنى لرسوم التوصيل (ج.م — لا يقل عن 50)</label><input class="input num" type="number" min="50" step="1" id="ps-min-fee" value="${Number(ps.min_delivery_fee || 50)}"></div>
-            <div class="field"><label>المسافة الأساسية (كم)</label><input class="input num" type="number" min="0" step="0.5" id="ps-base-km" value="${Number(ps.base_distance_km || 3)}"></div>
-            <div class="field"><label>سعر الكيلو الإضافي (ج.م)</label><input class="input num" type="number" min="0" step="0.5" id="ps-extra-km" value="${Number(ps.price_per_extra_km || 8)}"></div>
+            <div class="field"><label>الحد الأدنى لأجرة التوصيل (ج.م — لا يقل عن 50)</label><input class="input num" type="number" min="50" step="1" id="ps-min-fee" value="${Number(ps.min_delivery_fee || 50)}"></div>
+            <div class="field"><label>المسافة المشمولة في الحد الأدنى الـ 50 ج.م (كم)</label><input class="input num" type="number" min="0" step="0.5" id="ps-base-km" value="${Number(ps.base_distance_km ?? 3)}"></div>
+            <div class="field"><label>سعر الكيلو الإضافي بعد الـ 50 ج.م (ج.م / كم)</label><input class="input num" type="number" min="0" step="0.5" id="ps-extra-km" value="${Number(ps.price_per_extra_km ?? 5)}"></div>
             <div class="field"><label>سياسة تحصيل الفواتير بين المطعم والمندوب</label>
               <select class="select" id="ps-inv-policy">
                 <option value="PENDING_DECISION" ${ps.invoice_collection_policy === 'PENDING_DECISION' ? 'selected' : ''}>قيد القرار (افتراضي)</option>
@@ -3788,8 +3788,30 @@
             <div class="field"><label>عمولة المندوب % (اختياري)</label><input class="input num" type="number" min="0" max="100" step="0.5" id="ps-drv-comm" value="${ps.driver_commission_percent ?? ''}"></div>
             <div class="field"><label>عمولة المندوب الثابتة على المطعم لكل أوردر موصّل أو ملغي (ج.م)</label><input class="input num" type="number" min="0" step="0.5" id="ps-courier-fee" value="${Number(ps.restaurant_courier_fee_egp ?? 5)}"></div>
           </div>
+          <div id="ps-distance-preview" style="padding:0.8rem 0.95rem;border-radius:var(--radius-md);background:color-mix(in srgb,var(--primary) 8%,var(--surface-alt));border:1px solid color-mix(in srgb,var(--primary) 28%,var(--border));display:grid;gap:0.45rem;">
+            <strong style="font-size:0.84rem;color:var(--primary);">معاينة فورية لحساب أجرة التوصيل عند تحديد نقطة العميل على الخريطة:</strong>
+            <div id="ps-distance-samples" style="display:flex;flex-wrap:wrap;gap:0.45rem;font-size:0.8rem;font-weight:700;"></div>
+          </div>
           <button type="submit" class="btn btn-primary" id="ctrl-save-btn">حفظ جميع الإعدادات وتطبيقها فوراً ✓</button>
         </form>`;
+
+      const updateDistancePreview = () => {
+        const minFee = Math.max(50, Number(document.getElementById('ps-min-fee')?.value || 50));
+        const baseKm = Math.max(0, Number(document.getElementById('ps-base-km')?.value || 0));
+        const extraRate = Math.max(0, Number(document.getElementById('ps-extra-km')?.value || 0));
+        const box = document.getElementById('ps-distance-samples');
+        if (!box) return;
+        const samples = [2, 5, 8, 12];
+        box.innerHTML = samples.map(km => {
+          const extraKm = Math.max(0, km - baseKm);
+          const fee = Math.max(minFee, Math.round(minFee + extraKm * extraRate));
+          return `<span class="badge badge-purple num">${km} كم ← ${fee} ج.م</span>`;
+        }).join('');
+      };
+      ['ps-min-fee', 'ps-base-km', 'ps-extra-km'].forEach(id => {
+        document.getElementById(id)?.addEventListener('input', updateDistancePreview);
+      });
+      updateDistancePreview();
 
       body.querySelectorAll('[data-master-toggle]').forEach(inp => inp.addEventListener('change', () => {
         state.appControls[inp.dataset.masterToggle] = inp.checked;
@@ -3809,15 +3831,15 @@
             maintenance_message_ar: document.getElementById('ac-maint-msg').value.trim()
           },
           platformSettings: {
-            min_delivery_fee: Number(document.getElementById('ps-min-fee').value),
-            base_distance_km: Number(document.getElementById('ps-base-km').value),
-            price_per_extra_km: Number(document.getElementById('ps-extra-km').value),
+            min_delivery_fee: Math.max(50, Number(document.getElementById('ps-min-fee').value || 50)),
+            base_distance_km: Math.max(0, Number(document.getElementById('ps-base-km').value || 0)),
+            price_per_extra_km: Math.max(0, Number(document.getElementById('ps-extra-km').value || 0)),
             invoice_collection_policy: document.getElementById('ps-inv-policy').value,
             restaurant_commission_percent: document.getElementById('ps-rest-comm').value,
             driver_commission_percent: document.getElementById('ps-drv-comm').value,
             restaurant_courier_fee_egp: Number(document.getElementById('ps-courier-fee').value || 0)
           },
-          auditNote: 'تحديث مفاتيح التطبيقات والتسعير وسياسة الفواتير'
+          auditNote: 'تحديث مفاتيح التطبيقات وحاسبة الكيلومترات وسياسة الفواتير'
         }, 'تم حفظ وتطبيق الإعدادات فوراً ✓', { triggerEl: document.getElementById('ctrl-save-btn') });
       });
     } else if (tab === 'releases') {
@@ -3926,20 +3948,29 @@
     } else if (tab === 'notify') {
       body.innerHTML = `
         <form id="notify-form" class="panel">
-          <h2>إرسال إشعار فوري لتطبيق المطاعم والسوبر ماركت</h2>
-          <div class="field">
-            <label>المستهدف</label>
-            <select class="select" id="nf-target">
-              <option value="">كل المطاعم والسوبر ماركت (${state.restaurants.length})</option>
-              ${state.restaurants.map(r => `<option value="${esc(r.id)}">${esc(r.name_ar)}</option>`).join('')}
-            </select>
+          <h2>إرسال إشعار فوري للتطبيقات (سِكّة فود / سِكّة توصيل)</h2>
+          <div class="form-grid-2">
+            <div class="field">
+              <label>التطبيق المستهدف</label>
+              <select class="select" id="nf-audience">
+                <option value="restaurants">تطبيق سِكّة فود — المطاعم والسوبر ماركت (${state.restaurants.length})</option>
+                <option value="drivers">تطبيق سِكّة توصيل — المناديب (${state.drivers.length})</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>المستهدف المحدد</label>
+              <select class="select" id="nf-target">
+                <option value="">كل المطاعم والسوبر ماركت (${state.restaurants.length})</option>
+                ${state.restaurants.map(r => `<option value="${esc(r.id)}">${esc(r.name_ar)}</option>`).join('')}
+              </select>
+            </div>
           </div>
           <div class="field"><label>عنوان الإشعار</label><input class="input" id="nf-title" required placeholder="مثلاً: تحديث مهم للتوصيل"></div>
           <div class="field"><label>نص الرسالة</label><textarea class="input" rows="3" id="nf-body" required placeholder="اكتب تفاصيل الإشعار..."></textarea></div>
           <button type="submit" class="btn btn-primary" id="nf-send-btn">إرسال الإشعار الآن ✓</button>
         </form>
         <div class="panel" style="margin-top:0.75rem;">
-          <h3>سجل الإشعارات المرسلة (${state.notifications.length})</h3>
+          <h3>سجل إشعارات المطاعم المرسلة (${state.notifications.length})</h3>
           ${state.notifications.length === 0
             ? `<div class="empty-card"><strong>لا توجد إشعارات مرسلة بعد</strong></div>`
             : `<div style="display:grid;gap:0.45rem;">${state.notifications.map(n => `
@@ -3949,14 +3980,36 @@
                 </div>`).join('')}</div>`}
         </div>`;
 
+      const audienceSel = body.querySelector('#nf-audience');
+      const targetSel = body.querySelector('#nf-target');
+      audienceSel.addEventListener('change', () => {
+        if (audienceSel.value === 'drivers') {
+          targetSel.innerHTML = `<option value="">كل المناديب (${state.drivers.length})</option>` +
+            state.drivers.map(d => `<option value="${esc(d.id)}">${esc(d.full_name || d.name || d.phone || d.id)}</option>`).join('');
+        } else {
+          targetSel.innerHTML = `<option value="">كل المطاعم والسوبر ماركت (${state.restaurants.length})</option>` +
+            state.restaurants.map(r => `<option value="${esc(r.id)}">${esc(r.name_ar)}</option>`).join('');
+        }
+      });
+
       body.querySelector('#notify-form').addEventListener('submit', async (e) => {
         e.preventDefault();
-        const res = await runAction('restaurant_notify', {
-          restaurantId: document.getElementById('nf-target').value || null,
-          title_ar: document.getElementById('nf-title').value.trim(),
-          body_ar: document.getElementById('nf-body').value.trim()
-        }, null, { triggerEl: document.getElementById('nf-send-btn') });
-        if (res) { toast(`تم إرسال الإشعار إلى ${res.count} شريك ✓`, 'success'); e.target.reset(); }
+        const isDrivers = audienceSel.value === 'drivers';
+        if (isDrivers) {
+          const res = await runAction('driver_notify', {
+            driverId: targetSel.value || null,
+            title_ar: document.getElementById('nf-title').value.trim(),
+            body_ar: document.getElementById('nf-body').value.trim()
+          }, null, { triggerEl: document.getElementById('nf-send-btn') });
+          if (res) { toast(`تم إرسال الإشعار الفوري إلى ${res.count} مندوب ✓`, 'success'); e.target.reset(); }
+        } else {
+          const res = await runAction('restaurant_notify', {
+            restaurantId: targetSel.value || null,
+            title_ar: document.getElementById('nf-title').value.trim(),
+            body_ar: document.getElementById('nf-body').value.trim()
+          }, null, { triggerEl: document.getElementById('nf-send-btn') });
+          if (res) { toast(`تم إرسال الإشعار إلى ${res.count} شريك ✓`, 'success'); e.target.reset(); }
+        }
       });
       body.querySelectorAll('[data-del-notif]').forEach(b => b.addEventListener('click', () => {
         const nid = b.dataset.delNotif;

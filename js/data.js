@@ -148,14 +148,14 @@ window.createEmptySekkaState = function createEmptySekkaState() {
         sections: { ecosystem: true, downloads: true, journey: true, security: true, faq: true }
       },
       app_releases: {
-        partnerApp: { name: 'سِكّة فود للمطاعم والسوبر ماركت', version: '8.3.0', downloadUrl: 'https://drive.usercontent.google.com/download?id=1g__qD427DAgND0S45vQMtOu9vqHCNhCC&export=download&confirm=t', storeUrl: 'https://drive.google.com/file/d/1g__qD427DAgND0S45vQMtOu9vqHCNhCC/view', fileName: 'sekka-food-v8.3.0-debug.apk', sizeLabel: '63.0 MB', changelog: 'توضيح نافذة سبب الإلغاء، تثبيت الشعار والخريطة، رفع أزرار الحفظ للشاشات الضيقة، تثبيت الجلسة وتحسين الأداء، وإضافة نافذة التحديث الإجباري.', published: true, updatedAt: '' },
-        deliveryApp: { name: 'سِكّة توصيل (المندوب)', version: '1.0.1', downloadUrl: 'https://drive.usercontent.google.com/download?id=1uDYa16x_VsuFVc4hmeVpwF-R6Qf8sybK&export=download&confirm=t', storeUrl: 'https://drive.google.com/file/d/1uDYa16x_VsuFVc4hmeVpwF-R6Qf8sybK/view', fileName: 'sekka-delivery-v1.0.1-debug.apk', sizeLabel: '56.5 MB', changelog: 'رفع أزرار التصوير والصورة فوق شريط الهاتف لمختلف الشاشات + مسار شوارع متصل حقيقي + تصغير صورة الفاتورة + نظام التحديث الإجباري وتحسين الثبات.', published: true, updatedAt: '' }
+        partnerApp: { name: 'سِكّة فود للمطاعم والسوبر ماركت', version: '8.4.0', downloadUrl: 'https://eerymnwjpnhgezfxaoyc.supabase.co/storage/v1/object/public/app-releases/sekka-food-v8.4.0.apk?download=sekka-food-v8.4.0.apk', storeUrl: '', fileName: 'sekka-food-v8.4.0.apk', sizeLabel: '٤١.٠ ميجابايت', changelog: 'تسجيل الدخول المباشر بحساب جوجل، حاسبة الكيلومترات التلقائية (حد أدنى ٥٠ ج.م)، حماية الكاميرا من الانهيار، تطوير شات الدعم بالصور والصوت، الإغلاق اللحظي عند الحظر، وترجمة إنجليزية كاملة ١٠٠٪.', published: true, updatedAt: '' },
+        deliveryApp: { name: 'سِكّة توصيل (المندوب)', version: '1.0.2', downloadUrl: 'https://eerymnwjpnhgezfxaoyc.supabase.co/storage/v1/object/public/app-releases/sekka-delivery-v1.0.2.apk?download=sekka-delivery-v1.0.2.apk', storeUrl: '', fileName: 'sekka-delivery-v1.0.2.apk', sizeLabel: '٣٤.٣ ميجابايت', changelog: 'مركز الإشعارات اللحظي الجديد مع العداد الرقمي والفلاتر والتنقل السريع، الإغلاق اللحظي عند الحظر، وتوحيد التحديثات مع سِكّة فود والموقع.', published: true, updatedAt: '' }
       }
     },
     platformSettings: {
       min_delivery_fee: 50,
       base_distance_km: 3,
-      price_per_extra_km: 8,
+      price_per_extra_km: 5,
       restaurant_courier_fee_egp: 5,
       restaurant_commission_percent: null,
       driver_commission_percent: null,

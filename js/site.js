@@ -262,20 +262,25 @@
     const grid = document.getElementById('public-downloads-grid');
     if (!grid) return;
     const rel = publicState.controls.app_releases || {};
-    // منع استبدال رابط تطبيق المطاعم بروابط مستودعات خاصة غير متاحة للزوار
+    // منع استبدال روابط التحميل المباشر بروابط مستودعات خاصة أو روابط جوجل درايف التي تُظهر صفحة تحذير الفحص
     const safeReleases = {};
     ['partnerApp', 'deliveryApp'].forEach(key => {
       const defaults = window.createEmptySekkaState().appControls.app_releases[key] || {};
       const incoming = rel[key] || {};
-      const isPrivateRepoUrl = /github\.com\/ffartka7-boop\/sekka-food/i.test(String(incoming.downloadUrl || ''));
-      safeReleases[key] = isPrivateRepoUrl
-        ? { ...defaults, ...incoming, downloadUrl: defaults.downloadUrl, storeUrl: defaults.storeUrl, fileName: defaults.fileName }
-        : incoming;
+      const rawUrl = String(incoming.downloadUrl || '');
+      const isBlockedWarningHost =
+        /github\.com\/ffartka7-boop\/sekka-food/i.test(rawUrl) ||
+        /drive\.(google|usercontent\.google)\.com/i.test(rawUrl);
+      const rawStore = String(incoming.storeUrl || '');
+      const cleanStore = /drive\.(google|usercontent\.google)\.com/i.test(rawStore) ? '' : rawStore;
+      safeReleases[key] = isBlockedWarningHost
+        ? { ...defaults, ...incoming, downloadUrl: defaults.downloadUrl, storeUrl: cleanStore, fileName: defaults.fileName }
+        : { ...defaults, ...incoming, storeUrl: cleanStore };
     });
 
     const cards = [
-      { key: 'partnerApp', badge: 'للمطاعم والسوبر ماركت', btnClass: 'btn-primary', iconClass: '', data: safeReleases.partnerApp },
-      { key: 'deliveryApp', badge: 'لمندوبي التوصيل', btnClass: 'btn-orange', iconClass: 'orange', data: safeReleases.deliveryApp }
+      { key: 'partnerApp', badge: 'للمطاعم والسوبر ماركت', btnClass: 'btn-primary', iconClass: '', qrFg: '#4C1D95', data: safeReleases.partnerApp },
+      { key: 'deliveryApp', badge: 'لمندوبي التوصيل', btnClass: 'btn-orange', iconClass: 'orange', qrFg: '#9A3412', data: safeReleases.deliveryApp }
     ].filter(c => c.data && c.data.published !== false);
 
     if (!cards.length) {
@@ -283,17 +288,33 @@
       return;
     }
 
-    // مزامنة أزرار التحميل في الصفحة والشريط السفلي مع الروابط الآمنة المتاحة
+    // مزامنة أزرار التحميل وبطاقات الباركود في الواجهة الرئيسية والشريط السفلي مع الروابط المباشرة الفورية
     ['partnerApp', 'deliveryApp'].forEach(key => {
       const app = safeReleases[key];
       const liveHref = app?.downloadUrl || app?.storeUrl || '';
       document.querySelectorAll(`[data-apk-trigger="${key}"]`).forEach(el => {
         if (liveHref) el.setAttribute('href', liveHref);
         if (app?.fileName) el.setAttribute('download', app.fileName);
+        el.removeAttribute('target');
       });
     });
+
+    // رسم الباركود المباشر داخل الواجهة الرئيسية لكلا التطبيقين
+    if (window.SekkaQr && typeof window.SekkaQr.renderSvg === 'function') {
+      const heroFoodQr = document.getElementById('hero-qr-food');
+      const heroDrvQr = document.getElementById('hero-qr-delivery');
+      const foodHref = safeReleases.partnerApp?.downloadUrl || '';
+      const drvHref = safeReleases.deliveryApp?.downloadUrl || '';
+      if (heroFoodQr && foodHref) {
+        heroFoodQr.innerHTML = window.SekkaQr.renderSvg(foodHref, { fg: '#4C1D95', ariaLabel: 'باركود تحميل تطبيق سِكّة فود' });
+      }
+      if (heroDrvQr && drvHref) {
+        heroDrvQr.innerHTML = window.SekkaQr.renderSvg(drvHref, { fg: '#9A3412', ariaLabel: 'باركود تحميل تطبيق سِكّة توصيل' });
+      }
+    }
+
     const foodVer = document.getElementById('hero-food-ver');
-    if (foodVer && safeReleases.partnerApp?.version) foodVer.textContent = `للمطاعم والسوبر ماركت • إصدار ${safeReleases.partnerApp.version}`;
+    if (foodVer && safeReleases.partnerApp?.version) foodVer.textContent = `للمطاعم والسوبر ماركت • إصدار ${safeReleases.partnerApp.version} — مباشر`;
     const drvVer = document.getElementById('hero-drv-ver');
     if (drvVer && safeReleases.deliveryApp?.version) drvVer.textContent = `للمناديب • إصدار ${safeReleases.deliveryApp.version} — مباشر`;
 
@@ -302,6 +323,9 @@
       const href = app.downloadUrl || app.storeUrl || '';
       const hasDirect = Boolean(href);
       const glowCls = c.iconClass ? 'orange' : 'purple';
+      const qrSvg = (hasDirect && window.SekkaQr && typeof window.SekkaQr.renderSvg === 'function')
+        ? window.SekkaQr.renderSvg(href, { fg: c.qrFg, ariaLabel: `باركود تحميل ${app.name}` })
+        : '';
       return `<article class="download-card">
         <div class="download-card-head">
           <div class="download-app-icon ${c.iconClass}">
@@ -316,16 +340,23 @@
         <div style="display:flex;flex-wrap:wrap;gap:0.5rem;font-size:0.78rem;color:var(--text-muted);font-weight:700;">
           <span class="badge badge-neutral num">الإصدار ${esc(app.version || '1.0.0')}</span>
           ${app.sizeLabel ? `<span class="badge badge-neutral num">${esc(app.sizeLabel)}</span>` : ''}
-          <span class="badge badge-green">تحميل مباشر وآمن ✓</span>
+          <span class="badge badge-green">تحميل مباشر وفوري بدون تحويل ✓</span>
         </div>
+        ${qrSvg ? `<div class="dl-qr-row">
+          <div class="dl-qr-box">${qrSvg}</div>
+          <div style="display:grid;gap:0.25rem;">
+            <strong style="font-size:0.88rem;">باركود التحميل المباشر</strong>
+            <small style="font-size:0.78rem;color:var(--text-muted);line-height:1.5;">وجّه كاميرا هاتفك على الباركود ليبدأ تنزيل وتثبيت ${esc(app.name)} مباشرةً على الجهاز.</small>
+          </div>
+        </div>` : ''}
         <div style="display:grid;gap:0.5rem;padding-top:0.25rem;">
           ${hasDirect
-            ? `<a href="${esc(href)}" download="${esc(app.fileName || 'sekka-app.apk')}" data-apk-trigger="${c.key}" target="_blank" rel="noopener" class="glow-dl-btn ${glowCls} wide">
+            ? `<a href="${esc(href)}" download="${esc(app.fileName || 'sekka-app.apk')}" data-apk-trigger="${c.key}" class="glow-dl-btn ${glowCls} wide">
                 <span class="glow-dl-icon" style="inline-size:32px;block-size:32px;font-size:1rem;" aria-hidden="true">⬇</span>
                 <span>تنزيل وتثبيت التطبيق مباشرة</span>
               </a>`
             : `<button type="button" class="btn ${c.btnClass} btn-sm" data-download-soon="${esc(app.name)}">سيتم إتاحة رابط التنزيل قريباً</button>`}
-          ${app.storeUrl && app.downloadUrl ? `<a href="${esc(app.storeUrl)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="justify-self:center;">رابط احتياطي للتحميل</a>` : ''}
+          ${app.storeUrl && app.downloadUrl ? `<a href="${esc(app.storeUrl)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="justify-self:center;">رابط المتجر الرسمي</a>` : ''}
         </div>
       </article>`;
     }).join('');
@@ -338,19 +369,6 @@
     });
   }
 
-  function openInstallGuideModal(appKey) {
-    const app = (publicState.controls.app_releases || {})[appKey] || {};
-    const href = app.downloadUrl || app.storeUrl || '';
-    const dlg = document.getElementById('install-guide-modal');
-    if (!dlg) return;
-    document.getElementById('ig-app-name').textContent = app.name || (appKey === 'deliveryApp' ? 'تطبيق سِكّة توصيل' : 'تطبيق سِكّة فود');
-    const retryBtn = document.getElementById('ig-direct-retry');
-    const backupBtn = document.getElementById('ig-backup-link');
-    if (retryBtn) { retryBtn.href = href || '#'; retryBtn.download = app.fileName || 'sekka.apk'; }
-    if (backupBtn) { backupBtn.href = app.storeUrl || href || '#'; backupBtn.hidden = !(app.storeUrl || href); }
-    dlg.showModal();
-  }
-
   function bindApkDownloadTriggers(rootEl) {
     if (!rootEl) return;
     rootEl.querySelectorAll('[data-apk-trigger]').forEach(el => {
@@ -358,7 +376,8 @@
       el.dataset.igBound = '1';
       el.addEventListener('click', () => {
         const key = el.dataset.apkTrigger;
-        setTimeout(() => openInstallGuideModal(key), 250);
+        const appTitle = key === 'deliveryApp' ? 'سِكّة توصيل' : 'سِكّة فود';
+        toast(`بدأ تنزيل ${appTitle} مباشرةً على جهازك — افتح الملف فور اكتماله للتثبيت ✓`, 'success');
       });
     });
   }

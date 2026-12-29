@@ -2667,6 +2667,40 @@ Deno.serve(async (req)=>{
         count: ids.length
       });
     }
+    if (action === "driver_notify") {
+      const title = String(body.title_ar || "").trim();
+      const msg = String(body.body_ar || "").trim();
+      const targetId = body.driverId ? String(body.driverId) : null;
+      if (!title || !msg) return jsonResp({
+        ok: false,
+        error: "MISSING_NOTIFICATION_TEXT"
+      }, 400);
+      let ids = [];
+      if (targetId) ids = [
+        targetId
+      ];
+      else {
+        const { data } = await sb.from("drivers").select("id");
+        ids = (data || []).map((d)=>d.id);
+      }
+      if (ids.length) {
+        const { error } = await sb.from("driver_notifications").insert(ids.map((did)=>({
+            driver_id: did,
+            type: "admin",
+            title,
+            body: msg
+          })));
+        if (error) return jsonResp({
+          ok: false,
+          error: error.message
+        }, 400);
+      }
+      await logAudit(sb, me, "الإشعارات", `إرسال إشعار لـ ${ids.length} مندوب`, title);
+      return jsonResp({
+        ok: true,
+        count: ids.length
+      });
+    }
     if (action === "notification_delete") {
       const { error } = await sb.from("restaurant_notifications").delete().eq("id", body.notificationId);
       if (error) return jsonResp({

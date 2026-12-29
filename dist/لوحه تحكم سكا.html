@@ -2028,12 +2028,83 @@ body.drawer-open .site-drawer {
 .glow-dl-copy strong { font-size: 0.95rem; font-weight: 800; }
 .glow-dl-copy small { font-size: 0.74rem; opacity: 0.94; font-weight: 600; }
 
+/* Scannable Direct APK QR Code Cards (Hero + Downloads) */
+.hero-qr-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-block-start: 0.7rem;
+}
+.hero-qr-card {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  text-decoration: none;
+  color: var(--text);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.hero-qr-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 26px rgba(103, 59, 145, 0.14);
+}
+.hero-qr-card.purple { border-color: color-mix(in srgb, var(--primary) 35%, var(--border)); }
+.hero-qr-card.orange { border-color: color-mix(in srgb, #F97316 38%, var(--border)); }
+.hero-qr-box {
+  inline-size: 86px;
+  block-size: 86px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: #FFFFFF;
+  padding: 4px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  display: grid;
+  place-items: center;
+}
+.hero-qr-box svg,
+.dl-qr-box svg {
+  inline-size: 100%;
+  block-size: 100%;
+  display: block;
+}
+.hero-qr-meta {
+  display: grid;
+  gap: 0.2rem;
+  min-inline-size: 0;
+  justify-items: start;
+}
+.hero-qr-meta strong { font-size: 0.92rem; font-weight: 800; color: var(--text); }
+.hero-qr-meta small { font-size: 0.72rem; color: var(--text-muted); line-height: 1.35; }
+.dl-qr-row {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.75rem;
+  border-radius: 14px;
+  background: var(--surface-alt);
+  border: 1px dashed color-mix(in srgb, var(--primary) 30%, var(--border));
+}
+.dl-qr-box {
+  inline-size: 104px;
+  block-size: 104px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: #FFFFFF;
+  padding: 5px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+}
+
 /* Mobile Sticky Radiant Download Bar */
 .mobile-sticky-downloads {
   display: none;
 }
 @media (max-width: 720px) {
   .hero-glow-downloads { grid-template-columns: 1fr; }
+  .hero-qr-grid { grid-template-columns: 1fr; }
   .mobile-sticky-downloads {
     position: fixed;
     inset-block-end: 0;
@@ -4079,14 +4150,14 @@ window.createEmptySekkaState = function createEmptySekkaState() {
         sections: { ecosystem: true, downloads: true, journey: true, security: true, faq: true }
       },
       app_releases: {
-        partnerApp: { name: 'سِكّة فود للمطاعم والسوبر ماركت', version: '8.3.0', downloadUrl: 'https://drive.usercontent.google.com/download?id=1g__qD427DAgND0S45vQMtOu9vqHCNhCC&export=download&confirm=t', storeUrl: 'https://drive.google.com/file/d/1g__qD427DAgND0S45vQMtOu9vqHCNhCC/view', fileName: 'sekka-food-v8.3.0-debug.apk', sizeLabel: '63.0 MB', changelog: 'توضيح نافذة سبب الإلغاء، تثبيت الشعار والخريطة، رفع أزرار الحفظ للشاشات الضيقة، تثبيت الجلسة وتحسين الأداء، وإضافة نافذة التحديث الإجباري.', published: true, updatedAt: '' },
-        deliveryApp: { name: 'سِكّة توصيل (المندوب)', version: '1.0.1', downloadUrl: 'https://drive.usercontent.google.com/download?id=1uDYa16x_VsuFVc4hmeVpwF-R6Qf8sybK&export=download&confirm=t', storeUrl: 'https://drive.google.com/file/d/1uDYa16x_VsuFVc4hmeVpwF-R6Qf8sybK/view', fileName: 'sekka-delivery-v1.0.1-debug.apk', sizeLabel: '56.5 MB', changelog: 'رفع أزرار التصوير والصورة فوق شريط الهاتف لمختلف الشاشات + مسار شوارع متصل حقيقي + تصغير صورة الفاتورة + نظام التحديث الإجباري وتحسين الثبات.', published: true, updatedAt: '' }
+        partnerApp: { name: 'سِكّة فود للمطاعم والسوبر ماركت', version: '8.4.0', downloadUrl: 'https://eerymnwjpnhgezfxaoyc.supabase.co/storage/v1/object/public/app-releases/sekka-food-v8.4.0.apk?download=sekka-food-v8.4.0.apk', storeUrl: '', fileName: 'sekka-food-v8.4.0.apk', sizeLabel: '٤١.٠ ميجابايت', changelog: 'تسجيل الدخول المباشر بحساب جوجل، حاسبة الكيلومترات التلقائية (حد أدنى ٥٠ ج.م)، حماية الكاميرا من الانهيار، تطوير شات الدعم بالصور والصوت، الإغلاق اللحظي عند الحظر، وترجمة إنجليزية كاملة ١٠٠٪.', published: true, updatedAt: '' },
+        deliveryApp: { name: 'سِكّة توصيل (المندوب)', version: '1.0.2', downloadUrl: 'https://eerymnwjpnhgezfxaoyc.supabase.co/storage/v1/object/public/app-releases/sekka-delivery-v1.0.2.apk?download=sekka-delivery-v1.0.2.apk', storeUrl: '', fileName: 'sekka-delivery-v1.0.2.apk', sizeLabel: '٣٤.٣ ميجابايت', changelog: 'مركز الإشعارات اللحظي الجديد مع العداد الرقمي والفلاتر والتنقل السريع، الإغلاق اللحظي عند الحظر، وتوحيد التحديثات مع سِكّة فود والموقع.', published: true, updatedAt: '' }
       }
     },
     platformSettings: {
       min_delivery_fee: 50,
       base_distance_km: 3,
-      price_per_extra_km: 8,
+      price_per_extra_km: 5,
       restaurant_courier_fee_egp: 5,
       restaurant_commission_percent: null,
       driver_commission_percent: null,
@@ -8974,11 +9045,11 @@ window.SekkaMap = (() => {
             <input class="input" id="ac-maint-msg" value="${esc(ac.maintenance_message_ar)}">
           </div>
           <hr style="border:0;border-top:1px solid var(--border);">
-          <h3 style="font-size:0.94rem;">إعدادات التوصيل والعمولات وسياسة الفواتير (مباشر في قاعدة البيانات)</h3>
+          <h3 style="font-size:0.94rem;">حاسبة المسافة والكيلومترات والعمولات (متزامنة لحظياً مع تطبيق سِكّة فود)</h3>
           <div class="form-grid-2">
-            <div class="field"><label>الحد الأدنى لرسوم التوصيل (ج.م — لا يقل عن 50)</label><input class="input num" type="number" min="50" step="1" id="ps-min-fee" value="${Number(ps.min_delivery_fee || 50)}"></div>
-            <div class="field"><label>المسافة الأساسية (كم)</label><input class="input num" type="number" min="0" step="0.5" id="ps-base-km" value="${Number(ps.base_distance_km || 3)}"></div>
-            <div class="field"><label>سعر الكيلو الإضافي (ج.م)</label><input class="input num" type="number" min="0" step="0.5" id="ps-extra-km" value="${Number(ps.price_per_extra_km || 8)}"></div>
+            <div class="field"><label>الحد الأدنى لأجرة التوصيل (ج.م — لا يقل عن 50)</label><input class="input num" type="number" min="50" step="1" id="ps-min-fee" value="${Number(ps.min_delivery_fee || 50)}"></div>
+            <div class="field"><label>المسافة المشمولة في الحد الأدنى الـ 50 ج.م (كم)</label><input class="input num" type="number" min="0" step="0.5" id="ps-base-km" value="${Number(ps.base_distance_km ?? 3)}"></div>
+            <div class="field"><label>سعر الكيلو الإضافي بعد الـ 50 ج.م (ج.م / كم)</label><input class="input num" type="number" min="0" step="0.5" id="ps-extra-km" value="${Number(ps.price_per_extra_km ?? 5)}"></div>
             <div class="field"><label>سياسة تحصيل الفواتير بين المطعم والمندوب</label>
               <select class="select" id="ps-inv-policy">
                 <option value="PENDING_DECISION" ${ps.invoice_collection_policy === 'PENDING_DECISION' ? 'selected' : ''}>قيد القرار (افتراضي)</option>
@@ -8990,8 +9061,30 @@ window.SekkaMap = (() => {
             <div class="field"><label>عمولة المندوب % (اختياري)</label><input class="input num" type="number" min="0" max="100" step="0.5" id="ps-drv-comm" value="${ps.driver_commission_percent ?? ''}"></div>
             <div class="field"><label>عمولة المندوب الثابتة على المطعم لكل أوردر موصّل أو ملغي (ج.م)</label><input class="input num" type="number" min="0" step="0.5" id="ps-courier-fee" value="${Number(ps.restaurant_courier_fee_egp ?? 5)}"></div>
           </div>
+          <div id="ps-distance-preview" style="padding:0.8rem 0.95rem;border-radius:var(--radius-md);background:color-mix(in srgb,var(--primary) 8%,var(--surface-alt));border:1px solid color-mix(in srgb,var(--primary) 28%,var(--border));display:grid;gap:0.45rem;">
+            <strong style="font-size:0.84rem;color:var(--primary);">معاينة فورية لحساب أجرة التوصيل عند تحديد نقطة العميل على الخريطة:</strong>
+            <div id="ps-distance-samples" style="display:flex;flex-wrap:wrap;gap:0.45rem;font-size:0.8rem;font-weight:700;"></div>
+          </div>
           <button type="submit" class="btn btn-primary" id="ctrl-save-btn">حفظ جميع الإعدادات وتطبيقها فوراً ✓</button>
         </form>`;
+
+      const updateDistancePreview = () => {
+        const minFee = Math.max(50, Number(document.getElementById('ps-min-fee')?.value || 50));
+        const baseKm = Math.max(0, Number(document.getElementById('ps-base-km')?.value || 0));
+        const extraRate = Math.max(0, Number(document.getElementById('ps-extra-km')?.value || 0));
+        const box = document.getElementById('ps-distance-samples');
+        if (!box) return;
+        const samples = [2, 5, 8, 12];
+        box.innerHTML = samples.map(km => {
+          const extraKm = Math.max(0, km - baseKm);
+          const fee = Math.max(minFee, Math.round(minFee + extraKm * extraRate));
+          return `<span class="badge badge-purple num">${km} كم ← ${fee} ج.م</span>`;
+        }).join('');
+      };
+      ['ps-min-fee', 'ps-base-km', 'ps-extra-km'].forEach(id => {
+        document.getElementById(id)?.addEventListener('input', updateDistancePreview);
+      });
+      updateDistancePreview();
 
       body.querySelectorAll('[data-master-toggle]').forEach(inp => inp.addEventListener('change', () => {
         state.appControls[inp.dataset.masterToggle] = inp.checked;
@@ -9011,15 +9104,15 @@ window.SekkaMap = (() => {
             maintenance_message_ar: document.getElementById('ac-maint-msg').value.trim()
           },
           platformSettings: {
-            min_delivery_fee: Number(document.getElementById('ps-min-fee').value),
-            base_distance_km: Number(document.getElementById('ps-base-km').value),
-            price_per_extra_km: Number(document.getElementById('ps-extra-km').value),
+            min_delivery_fee: Math.max(50, Number(document.getElementById('ps-min-fee').value || 50)),
+            base_distance_km: Math.max(0, Number(document.getElementById('ps-base-km').value || 0)),
+            price_per_extra_km: Math.max(0, Number(document.getElementById('ps-extra-km').value || 0)),
             invoice_collection_policy: document.getElementById('ps-inv-policy').value,
             restaurant_commission_percent: document.getElementById('ps-rest-comm').value,
             driver_commission_percent: document.getElementById('ps-drv-comm').value,
             restaurant_courier_fee_egp: Number(document.getElementById('ps-courier-fee').value || 0)
           },
-          auditNote: 'تحديث مفاتيح التطبيقات والتسعير وسياسة الفواتير'
+          auditNote: 'تحديث مفاتيح التطبيقات وحاسبة الكيلومترات وسياسة الفواتير'
         }, 'تم حفظ وتطبيق الإعدادات فوراً ✓', { triggerEl: document.getElementById('ctrl-save-btn') });
       });
     } else if (tab === 'releases') {
@@ -9128,20 +9221,29 @@ window.SekkaMap = (() => {
     } else if (tab === 'notify') {
       body.innerHTML = `
         <form id="notify-form" class="panel">
-          <h2>إرسال إشعار فوري لتطبيق المطاعم والسوبر ماركت</h2>
-          <div class="field">
-            <label>المستهدف</label>
-            <select class="select" id="nf-target">
-              <option value="">كل المطاعم والسوبر ماركت (${state.restaurants.length})</option>
-              ${state.restaurants.map(r => `<option value="${esc(r.id)}">${esc(r.name_ar)}</option>`).join('')}
-            </select>
+          <h2>إرسال إشعار فوري للتطبيقات (سِكّة فود / سِكّة توصيل)</h2>
+          <div class="form-grid-2">
+            <div class="field">
+              <label>التطبيق المستهدف</label>
+              <select class="select" id="nf-audience">
+                <option value="restaurants">تطبيق سِكّة فود — المطاعم والسوبر ماركت (${state.restaurants.length})</option>
+                <option value="drivers">تطبيق سِكّة توصيل — المناديب (${state.drivers.length})</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>المستهدف المحدد</label>
+              <select class="select" id="nf-target">
+                <option value="">كل المطاعم والسوبر ماركت (${state.restaurants.length})</option>
+                ${state.restaurants.map(r => `<option value="${esc(r.id)}">${esc(r.name_ar)}</option>`).join('')}
+              </select>
+            </div>
           </div>
           <div class="field"><label>عنوان الإشعار</label><input class="input" id="nf-title" required placeholder="مثلاً: تحديث مهم للتوصيل"></div>
           <div class="field"><label>نص الرسالة</label><textarea class="input" rows="3" id="nf-body" required placeholder="اكتب تفاصيل الإشعار..."></textarea></div>
           <button type="submit" class="btn btn-primary" id="nf-send-btn">إرسال الإشعار الآن ✓</button>
         </form>
         <div class="panel" style="margin-top:0.75rem;">
-          <h3>سجل الإشعارات المرسلة (${state.notifications.length})</h3>
+          <h3>سجل إشعارات المطاعم المرسلة (${state.notifications.length})</h3>
           ${state.notifications.length === 0
             ? `<div class="empty-card"><strong>لا توجد إشعارات مرسلة بعد</strong></div>`
             : `<div style="display:grid;gap:0.45rem;">${state.notifications.map(n => `
@@ -9151,14 +9253,36 @@ window.SekkaMap = (() => {
                 </div>`).join('')}</div>`}
         </div>`;
 
+      const audienceSel = body.querySelector('#nf-audience');
+      const targetSel = body.querySelector('#nf-target');
+      audienceSel.addEventListener('change', () => {
+        if (audienceSel.value === 'drivers') {
+          targetSel.innerHTML = `<option value="">كل المناديب (${state.drivers.length})</option>` +
+            state.drivers.map(d => `<option value="${esc(d.id)}">${esc(d.full_name || d.name || d.phone || d.id)}</option>`).join('');
+        } else {
+          targetSel.innerHTML = `<option value="">كل المطاعم والسوبر ماركت (${state.restaurants.length})</option>` +
+            state.restaurants.map(r => `<option value="${esc(r.id)}">${esc(r.name_ar)}</option>`).join('');
+        }
+      });
+
       body.querySelector('#notify-form').addEventListener('submit', async (e) => {
         e.preventDefault();
-        const res = await runAction('restaurant_notify', {
-          restaurantId: document.getElementById('nf-target').value || null,
-          title_ar: document.getElementById('nf-title').value.trim(),
-          body_ar: document.getElementById('nf-body').value.trim()
-        }, null, { triggerEl: document.getElementById('nf-send-btn') });
-        if (res) { toast(`تم إرسال الإشعار إلى ${res.count} شريك ✓`, 'success'); e.target.reset(); }
+        const isDrivers = audienceSel.value === 'drivers';
+        if (isDrivers) {
+          const res = await runAction('driver_notify', {
+            driverId: targetSel.value || null,
+            title_ar: document.getElementById('nf-title').value.trim(),
+            body_ar: document.getElementById('nf-body').value.trim()
+          }, null, { triggerEl: document.getElementById('nf-send-btn') });
+          if (res) { toast(`تم إرسال الإشعار الفوري إلى ${res.count} مندوب ✓`, 'success'); e.target.reset(); }
+        } else {
+          const res = await runAction('restaurant_notify', {
+            restaurantId: targetSel.value || null,
+            title_ar: document.getElementById('nf-title').value.trim(),
+            body_ar: document.getElementById('nf-body').value.trim()
+          }, null, { triggerEl: document.getElementById('nf-send-btn') });
+          if (res) { toast(`تم إرسال الإشعار إلى ${res.count} شريك ✓`, 'success'); e.target.reset(); }
+        }
       });
       body.querySelectorAll('[data-del-notif]').forEach(b => b.addEventListener('click', () => {
         const nid = b.dataset.delNotif;
