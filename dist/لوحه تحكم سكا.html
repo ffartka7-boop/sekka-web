@@ -7421,12 +7421,23 @@ window.SekkaMap = (() => {
     return msgs.map(m => {
       const incoming = m.sender_role === 'driver' || m.sender_role === 'restaurant';
       const isAudio = m.message_type === 'audio' || Boolean(m.audio_storage_path) || Boolean(m.audio_signed_url);
-      const bodyHtml = isAudio
-        ? `<div class="support-audio-label">رسالة صوتية ${m.audio_duration_sec ? `(${formatSecClock(m.audio_duration_sec)})` : ''}</div>
+      const isImage = m.message_type === 'image' || Boolean(m.image_storage_path) || Boolean(m.image_signed_url);
+      let bodyHtml = '';
+      if (isAudio) {
+        bodyHtml = `<div class="support-audio-label">رسالة صوتية ${m.audio_duration_sec ? `(${formatSecClock(m.audio_duration_sec)})` : ''}</div>
            ${m.audio_signed_url
              ? `<audio controls preload="metadata" class="support-audio-player" src="${esc(m.audio_signed_url)}"></audio>`
-             : `<small style="opacity:0.85;">جاري تجهيز الملف الصوتي...</small>`}`
-        : `<div>${esc(m.message_text || '')}</div>`;
+             : `<small style="opacity:0.85;">جاري تجهيز الملف الصوتي...</small>`}`;
+      } else if (isImage) {
+        const caption = m.message_text && m.message_text !== 'صورة مرسلة من الكاميرا' ? `<div style="margin-top:6px;">${esc(m.message_text)}</div>` : '';
+        bodyHtml = m.image_signed_url
+          ? `<img src="${esc(m.image_signed_url)}" alt="صورة من الكاميرا" loading="lazy"
+                 data-zoom-url="${esc(m.image_signed_url)}" data-zoom-label="صورة دعم فني من الكاميرا"
+                 style="max-width:240px;max-height:240px;border-radius:12px;cursor:zoom-in;display:block;object-fit:cover;border:1px solid rgba(255,255,255,0.22);">${caption}`
+          : `<small style="opacity:0.85;">جاري تجهيز الصورة...</small>${caption}`;
+      } else {
+        bodyHtml = `<div>${esc(m.message_text || '')}</div>`;
+      }
       return `
         <div class="support-msg-row ${incoming ? 'incoming' : 'outgoing'}">
           <div class="support-msg-bubble">${bodyHtml}</div>
@@ -7798,6 +7809,7 @@ window.SekkaMap = (() => {
               const pillEl = document.getElementById('sup-typing-pill');
               stage.innerHTML = renderSupportMessagesHtml(res.messages, isRest);
               if (pillEl) stage.appendChild(pillEl);
+              bindZoomableMedia(stage);
               if (nearBottom) stage.scrollTop = stage.scrollHeight;
             }
           }

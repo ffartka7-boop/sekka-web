@@ -425,7 +425,8 @@ async function buildBootstrapPayload(sb, me) {
     ...orders.map((o)=>o.delivery_proof_photo_path)
   ];
   const allSupportAudioPaths = messages.filter((m)=>m.audio_storage_path).map((m)=>m.audio_storage_path);
-  const [driverDocUrls, driverAvatarUrls, restDocUrls, restStorefrontUrls, receiptUrls, webDocUrls, deliveryProofUrls, supportAudioUrls] = await Promise.all([
+  const allSupportImagePaths = messages.filter((m)=>m.image_storage_path).map((m)=>m.image_storage_path);
+  const [driverDocUrls, driverAvatarUrls, restDocUrls, restStorefrontUrls, receiptUrls, webDocUrls, deliveryProofUrls, supportAudioUrls, supportImageUrls] = await Promise.all([
     batchSignUrls(sb, "driver-documents", allDriverDocPaths),
     batchSignUrls(sb, "driver-avatars", [
       ...drivers.map((d)=>d.profile_image),
@@ -440,7 +441,8 @@ async function buildBootstrapPayload(sb, me) {
     ]),
     batchSignUrls(sb, "web-application-docs", webDocPaths),
     batchSignUrls(sb, "delivery-proofs", allDeliveryProofPaths),
-    batchSignUrls(sb, "support-audio", allSupportAudioPaths)
+    batchSignUrls(sb, "support-audio", allSupportAudioPaths),
+    batchSignUrls(sb, "support-images", allSupportImagePaths)
   ]);
   const missingStorefront = restDocs.filter((d)=>d.document_type === "STOREFRONT_PHOTO" && !restStorefrontUrls.has(d.secure_storage_path)).map((d)=>d.secure_storage_path);
   if (missingStorefront.length) {
@@ -773,7 +775,8 @@ async function buildBootstrapPayload(sb, me) {
     const arr = msgsByTicket.get(m.ticket_id) || [];
     arr.push({
       ...m,
-      message_type: m.message_type || (m.audio_storage_path ? "audio" : "text"),
+      message_type: m.message_type || (m.image_storage_path ? "image" : (m.audio_storage_path ? "audio" : "text")),
+      image_signed_url: m.image_storage_path ? supportImageUrls.get(m.image_storage_path) || "" : "",
       audio_signed_url: m.audio_storage_path ? supportAudioUrls.get(m.audio_storage_path) || "" : ""
     });
     msgsByTicket.set(m.ticket_id, arr);
@@ -2012,7 +2015,7 @@ Deno.serve(async (req)=>{
         }).limit(200),
         ticketId ? sb.from("support_messages").select("*").eq("ticket_id", ticketId).order("created_at", {
           ascending: true
-        }).limit(500) : sb.from("support_messages").select("id, ticket_id, sender_role, message_text, message_type, audio_storage_path, audio_duration_sec, audio_mime_type, is_read, created_at").order("created_at", {
+        }).limit(500) : sb.from("support_messages").select("id, ticket_id, sender_role, message_text, message_type, image_storage_path, audio_storage_path, audio_duration_sec, audio_mime_type, is_read, created_at").order("created_at", {
           ascending: true
         }).limit(1500),
         sb.from("support_typing_states").select("*").limit(300),
@@ -2029,6 +2032,7 @@ Deno.serve(async (req)=>{
       const pRests = restRes.data || [];
       const pRestDocs = rDocsRes.data || [];
       const audioPaths = pMsgs.filter((m)=>m.audio_storage_path).map((m)=>m.audio_storage_path);
+      const imagePaths = pMsgs.filter((m)=>m.image_storage_path).map((m)=>m.image_storage_path);
       const drvPaths = [
         ...pDriverDocs.map((d)=>d.storage_path),
         ...pDrivers.map((d)=>d.profile_image)
@@ -2037,8 +2041,9 @@ Deno.serve(async (req)=>{
         ...pRestDocs.map((d)=>d.secure_storage_path),
         ...pRests.map((r)=>r.logo_storage_path)
       ].filter(Boolean);
-      const [audioUrlMap, dDocUrlMap, dAvUrlMap, rSfUrlMap] = await Promise.all([
+      const [audioUrlMap, imageUrlMap, dDocUrlMap, dAvUrlMap, rSfUrlMap] = await Promise.all([
         batchSignUrls(sb, "support-audio", audioPaths),
+        batchSignUrls(sb, "support-images", imagePaths),
         batchSignUrls(sb, "driver-documents", drvPaths),
         batchSignUrls(sb, "driver-avatars", pDrivers.map((d)=>d.profile_image).filter((p)=>p && !String(p).startsWith("https://"))),
         batchSignUrls(sb, "restaurant-storefronts", restPaths)
@@ -2084,7 +2089,8 @@ Deno.serve(async (req)=>{
         const arr = msgsByTid.get(m.ticket_id) || [];
         arr.push({
           ...m,
-          message_type: m.message_type || (m.audio_storage_path ? "audio" : "text"),
+          message_type: m.message_type || (m.image_storage_path ? "image" : (m.audio_storage_path ? "audio" : "text")),
+          image_signed_url: m.image_storage_path ? imageUrlMap.get(m.image_storage_path) || "" : "",
           audio_signed_url: m.audio_storage_path ? audioUrlMap.get(m.audio_storage_path) || "" : ""
         });
         msgsByTid.set(m.ticket_id, arr);
