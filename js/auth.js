@@ -321,12 +321,17 @@ window.SekkaAuth = (() => {
             ...(options.width ? { width: options.width } : {})
           };
       window.google.accounts.id.renderButton(containerEl, btnCfg);
+      const rendered = containerEl.childElementCount > 0 || containerEl.innerHTML.trim().length > 0;
+      if (options.enableOneTap && !getSession()) {
+        try { window.google.accounts.id.prompt(); } catch (_) {}
+      }
+      return rendered;
     }
 
     if (options.enableOneTap && !getSession()) {
       try { window.google.accounts.id.prompt(); } catch (_) {}
     }
-    return !containerEl || containerEl.childElementCount > 0;
+    return true;
   }
 
   const GOOGLE_ICON_SVG = `<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true" style="flex-shrink:0;">

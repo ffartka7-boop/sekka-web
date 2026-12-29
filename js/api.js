@@ -104,11 +104,31 @@ window.SekkaApi = (() => {
     };
   }
 
+  // رفع صورة في شات الدعم الفني عبر رابط توقيع مؤقت
+  async function uploadSupportImage(ticketId, file) {
+    const cleanMime = String(file?.type || 'image/jpeg').split(';')[0].trim().toLowerCase();
+    const meta = await adminCall('support_image_upload_url', {
+      ticketId,
+      mimeType: cleanMime
+    });
+    const upRes = await fetch(meta.signedUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': meta.mimeType || cleanMime },
+      body: file
+    });
+    if (!upRes.ok) throw new Error('IMAGE_UPLOAD_FAILED');
+    return {
+      path: meta.path,
+      mimeType: meta.mimeType || cleanMime
+    };
+  }
+
   return {
     publicCall,
     adminCall,
     syncCurrentUserRole,
     uploadAppReleaseFile,
-    uploadSupportAudio
+    uploadSupportAudio,
+    uploadSupportImage
   };
 })();

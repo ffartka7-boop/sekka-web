@@ -517,6 +517,19 @@ input[type="range"] {
   inline-size: 100%;
 }
 
+/* Grid inside modals & forms */
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+@media (max-width: 640px) {
+  .form-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Native <dialog> — following Modern Web Guidance */
 dialog:modal {
   overscroll-behavior: contain;
@@ -525,8 +538,8 @@ dialog:modal {
   background-color: var(--surface);
   color: var(--text);
   padding: 0;
-  inline-size: min(94dvw, 640px);
-  max-block-size: 90dvb;
+  inline-size: min(96dvw, 640px);
+  max-block-size: 92dvb;
   box-shadow: var(--shadow-lg);
   overflow: auto;
 }
@@ -594,6 +607,21 @@ dialog::backdrop {
   display: block;
 }
 
+@media (max-width: 640px) {
+  .dialog-head {
+    padding-inline: 1rem;
+    padding-block: 0.85rem;
+  }
+  .dialog-body {
+    padding: 1rem;
+    gap: 1rem;
+  }
+  .dialog-foot {
+    padding-inline: 1rem;
+    padding-block: 0.85rem;
+  }
+}
+
 /* Toast notifications */
 .toast-stack {
   position: fixed;
@@ -603,6 +631,17 @@ dialog::backdrop {
   display: grid;
   gap: 0.6rem;
   pointer-events: none;
+}
+
+@media (max-width: 860px) {
+  .toast-stack {
+    inset-block-end: 5.25rem;
+    inset-inline: 0.75rem;
+    justify-items: stretch;
+  }
+  .toast {
+    max-inline-size: 100%;
+  }
 }
 
 .toast {

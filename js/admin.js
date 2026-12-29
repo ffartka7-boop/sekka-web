@@ -219,6 +219,9 @@
         orders: res.orders || [],
         orderReceipts: res.orderReceipts || [],
         restaurantLedger: res.restaurantLedger || [],
+        courierFeeLedger: res.courierFeeLedger || [],
+        courierFeeSummary: res.courierFeeSummary || [],
+        courierFeeTableReady: Boolean(res.courierFeeTableReady),
         restaurantSettlements: res.restaurantSettlements || [],
         driverSettlements: res.driverSettlements || [],
         driverChangeRequests: res.driverChangeRequests || [],
@@ -438,12 +441,13 @@
           <a href="${esc(backHref)}" class="btn btn-outline">← العودة للموقع العام</a>
         </div>`;
 
+      const gateFallbackBtn = card.querySelector('#gate-official-google-btn');
       window.SekkaAuth.mountOfficialGoogleButton(
         card.querySelector('#gate-real-gis-slot'),
         () => evaluateAccessGate(),
         { size: 'large', width: 280, enableOneTap: true }
-      );
-      card.querySelector('#gate-official-google-btn').addEventListener('click', () => {
+      ).then((mounted) => { if (mounted && gateFallbackBtn) gateFallbackBtn.hidden = true; });
+      gateFallbackBtn.addEventListener('click', () => {
         window.SekkaAuth.startOfficialGoogleRedirect('admin');
       });
     } else {
@@ -1173,12 +1177,112 @@
   }
 
   function renderFinanceSubTab(container) {
+    const unitFee = Number(state.platformSettings?.restaurant_courier_fee_egp ?? 5);
+    const cfSummary = state.courierFeeSummary || [];
+    const cfLedger = state.courierFeeLedger || [];
+    const totalDueEgp = cfSummary.reduce((a, x) => a + Number(x.due_fee_egp || 0), 0);
+    const totalSettledEgp = cfSummary.reduce((a, x) => a + Number(x.settled_fee_egp || 0), 0);
+    const totalOrdersFeeCount = cfSummary.reduce((a, x) => a + Number(x.total_orders || 0), 0);
+    const totalCancelledFeeCount = cfSummary.reduce((a, x) => a + Number(x.cancelled_count || 0) + Number(x.returned_count || 0), 0);
+
     container.innerHTML = `
       <div style="display:grid;gap:0.85rem;">
+        <section class="panel" style="border-color:rgba(244,122,38,0.45);">
+          <div class="panel-head">
+            <div>
+              <h2>عمولة المندوب على المطاعم (${unitFee} ج.م لكل أوردر موصّل أو ملغي)</h2>
+              <small style="color:var(--text-muted);">حساب مستقل تماماً عن نسبة عمولة الفاتورة • يُحتسب آلياً على كل أوردر اتوصل أو اتلغى أو رجع للمطعم.</small>
+            </div>
+            <span class="badge badge-orange num">${cfLedger.length} قيد</span>
+          </div>
+
+          ${!state.courierFeeTableReady ? `
+            <div style="padding:0.65rem 0.85rem;border-radius:var(--radius-md);background:var(--orange-soft);color:var(--brand-orange-dark);font-size:0.82rem;font-weight:700;">
+              معاينة احتساب مباشر من الطلبات المنتهية — قم بتطبيق ملف التحديث على قاعدة البيانات لحفظ السجل وتفعيل التصفية التراكمية الدائمة.
+            </div>` : ''}
+
+          <div class="kpi-strip">
+            <div class="kpi-card orange">
+              <span class="kpi-card-label">مستحق على المطاعم الآن</span>
+              <strong class="kpi-card-val num">${totalDueEgp} ج</strong>
+              <span class="kpi-card-sub">قيمة ثابتة ${unitFee} ج / أوردر</span>
+            </div>
+            <div class="kpi-card green">
+              <span class="kpi-card-label">تم تحصيله</span>
+              <strong class="kpi-card-val num">${totalSettledEgp} ج</strong>
+              <span class="kpi-card-sub">مستحقات تم تصفيتها</span>
+            </div>
+            <div class="kpi-card purple">
+              <span class="kpi-card-label">إجمالي الأوردرات المحتسبة</span>
+              <strong class="kpi-card-val num">${totalOrdersFeeCount}</strong>
+              <span class="kpi-card-sub">موصّلة + ملغاة + مرتجعة</span>
+            </div>
+            <div class="kpi-card blue">
+              <span class="kpi-card-label">أوردرات ملغاة / مرتجعة</span>
+              <strong class="kpi-card-val num">${totalCancelledFeeCount}</strong>
+              <span class="kpi-card-sub">محتسبة بـ ${unitFee} ج لكل طلب</span>
+            </div>
+          </div>
+
+          <h3 style="font-size:0.9rem;margin-top:0.25rem;">ملخص حساب كل مطعم (${cfSummary.length})</h3>
+          ${cfSummary.length === 0
+            ? `<div class="empty-card"><strong>لا توجد طلبات منتهية أو ملغاة للمطاعم بعد</strong><small>أي طلب بيتوصل أو بيتلغي أو بيرجع للمطعم هيتسجل هنا تلقائياً بـ ${unitFee} ج.م.</small></div>`
+            : `<div class="courier-fee-summary-grid">${cfSummary.map(s => `
+                <article class="entity-card">
+                  <div class="entity-head">
+                    <div class="entity-meta">
+                      <strong>${esc(s.restaurant_name)}</strong>
+                      <small>${s.last_recognized_at ? `آخر طلب: ${fmtTime(s.last_recognized_at)}` : '—'}</small>
+                    </div>
+                    <span class="badge ${Number(s.due_fee_egp || 0) > 0 ? 'badge-orange' : 'badge-green'} num">المستحق: ${Number(s.due_fee_egp || 0)} ج</span>
+                  </div>
+                  <div class="entity-info-chips">
+                    <span class="info-chip num">موصل: ${Number(s.delivered_count || 0)}</span>
+                    <span class="info-chip num">ملغي/مرتجع: ${Number(s.cancelled_count || 0) + Number(s.returned_count || 0)}</span>
+                    <span class="info-chip num">إجمالي (${Number(s.total_orders || 0)} طلب): ${Number(s.total_fee_egp || 0)} ج</span>
+                    <span class="info-chip num">محصّل: ${Number(s.settled_fee_egp || 0)} ج</span>
+                  </div>
+                  ${Number(s.due_fee_egp || 0) > 0 && state.courierFeeTableReady ? `
+                    <div class="entity-actions">
+                      <button type="button" class="btn btn-sm btn-success" data-cf-settle-rest="${esc(s.restaurant_id)}">تصفية كل مستحقات المطعم (${Number(s.due_fee_egp || 0)} ج) ✓</button>
+                    </div>` : ''}
+                </article>`).join('')}</div>`}
+
+          ${cfLedger.length > 0 ? `
+            <h3 style="font-size:0.9rem;margin-top:0.35rem;">تفاصيل أوردرات عمولة المندوب (أحدث ${Math.min(cfLedger.length, 40)} طلب)</h3>
+            <div class="entity-grid">${cfLedger.slice(0, 40).map(cf => {
+              const reasonLabel = cf.event_reason === 'CANCELLED' ? 'ملغي' : cf.event_reason === 'RETURNED' ? 'مرتجع للفرع' : 'تم التوصيل';
+              const reasonBadge = cf.event_reason === 'CANCELLED' ? 'badge-red' : cf.event_reason === 'RETURNED' ? 'badge-orange' : 'badge-green';
+              return `
+                <article class="entity-card">
+                  <div class="entity-head">
+                    <div class="entity-meta">
+                      <strong>${esc(cf.restaurant_name)}</strong>
+                      <small>طلب #${esc(cf.order_reference_number || cf.order_number || '')} • ${fmtTime(cf.recognized_at)}</small>
+                    </div>
+                    <div style="display:flex;gap:0.25rem;flex-wrap:wrap;justify-content:flex-end;">
+                      <span class="badge ${reasonBadge}">${reasonLabel}</span>
+                      ${statusBadge(cf.fee_status)}
+                    </div>
+                  </div>
+                  <div class="entity-info-chips">
+                    <span class="info-chip num">الرسوم: ${Number(cf.fee_amount_egp || unitFee)} ج</span>
+                    ${cf.driver_name ? `<span class="info-chip">المندوب: ${esc(cf.driver_name)}</span>` : '<span class="info-chip">ألغي قبل إسناد مندوب</span>'}
+                  </div>
+                  ${!cf.virtual_preview ? `
+                    <div class="entity-actions">
+                      ${cf.fee_status !== 'SETTLED' ? `<button type="button" class="btn btn-sm btn-success" data-cf-upd="${esc(cf.id)}::SETTLED">تم التحصيل ✓</button>` : ''}
+                      ${cf.fee_status !== 'WAIVED' ? `<button type="button" class="btn btn-sm btn-outline" data-cf-upd="${esc(cf.id)}::WAIVED">إعفاء</button>` : ''}
+                      ${cf.fee_status !== 'DUE' ? `<button type="button" class="btn btn-sm btn-orange" data-cf-upd="${esc(cf.id)}::DUE">إرجاع كمستحق</button>` : ''}
+                    </div>` : ''}
+                </article>`;
+            }).join('')}</div>` : ''}
+        </section>
+
         <section class="panel">
-          <div class="panel-head"><h2>دفتر عمولات المطاعم (${state.restaurantLedger.length})</h2></div>
+          <div class="panel-head"><h2>دفتر عمولات المطاعم على الفواتير (${state.restaurantLedger.length})</h2></div>
           ${state.restaurantLedger.length === 0
-            ? `<div class="empty-card"><strong>لا توجد قيود مالية للمطاعم بعد</strong><small>يتم تسجيل العمولة تلقائياً فور استلام المندوب للطلب (PICKED_UP).</small></div>`
+            ? `<div class="empty-card"><strong>لا توجد قيود عمولة فواتير للمطاعم بعد</strong><small>هذا السجل خاص بنسبة عمولة الفاتورة إن تم تفعيلها في الإعدادات (منفصل عن رسوم المندوب الثابتة).</small></div>`
             : `<div class="entity-grid">${state.restaurantLedger.map(l => `
                 <article class="entity-card">
                   <div class="entity-head">
@@ -1246,6 +1350,15 @@
         </section>
       </div>`;
 
+    container.querySelectorAll('[data-cf-settle-rest]').forEach(btn => btn.addEventListener('click', () => {
+      const restaurantId = btn.dataset.cfSettleRest;
+      if (!confirm('تصفية كافة مستحقات عمولة المناديب المفتوحة لهذا المطعم؟')) return;
+      runAction('courier_fee_settle_restaurant', { restaurantId }, 'تمت تصفية مستحقات المناديب للمطعم ✓', { triggerEl: btn });
+    }));
+    container.querySelectorAll('[data-cf-upd]').forEach(btn => btn.addEventListener('click', () => {
+      const [feeId, fee_status] = btn.dataset.cfUpd.split('::');
+      runAction('courier_fee_update', { feeId, fee_status }, 'تم تحديث حالة قيد عمولة المندوب ✓', { triggerEl: btn });
+    }));
     container.querySelectorAll('[data-led-act]').forEach(btn => btn.addEventListener('click', () => {
       const [ledgerId, commission_status, settlement_status] = btn.dataset.ledAct.split('::');
       runAction('ledger_update', { ledgerId, commission_status, settlement_status }, 'تم تحديث القيد المالي ✓', { triggerEl: btn });
@@ -1301,6 +1414,8 @@
           ${o.assigned_by_admin_email ? `<span class="info-chip" style="color:var(--primary);font-weight:800;">تعيين إداري تلقائي</span>` : ''}
           <span class="info-chip num">الفاتورة: ${Number(o.invoice_total || 0)} ج</span>
           <span class="info-chip num">التوصيل: ${Number(o.delivery_fee || 0)} ج</span>
+          ${o.driver_compensated_on_cancel ? `<span class="info-chip" style="color:var(--primary);font-weight:800;">تعويض إلغاء للمندوب ✓</span>` : ''}
+          ${Number.isFinite(Number(o.customer_latitude)) && Number.isFinite(Number(o.customer_longitude)) ? `<a class="info-chip" target="_blank" rel="noopener" href="https://maps.google.com/?q=${o.customer_latitude},${o.customer_longitude}" style="color:var(--primary);">موقع العميل على الخريطة ↗</a>` : ''}
         </div>
         <div style="font-size:0.8rem;color:var(--text-muted);">${esc(o.detailed_address_ar || '')}</div>
         ${o.cancellation_reason_ar ? `<div style="font-size:0.77rem;color:#9A3412;background:rgba(244,122,38,0.12);padding:0.42rem 0.62rem;border-radius:var(--radius-sm);">سبب الإلغاء / الملاحظة: ${esc(o.cancellation_reason_ar)}</div>` : ''}
@@ -2536,7 +2651,10 @@
           <div class="support-list-head">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;">
               <strong style="font-size:0.94rem;">${isRest ? 'محادثات المطاعم' : 'محادثات المناديب'} (${allForRole.length})</strong>
-              <button type="button" class="btn btn-xs btn-outline" id="sup-refresh-btn">↻</button>
+              <div style="display:flex;gap:0.3rem;align-items:center;">
+                <button type="button" class="btn btn-xs btn-primary" id="sup-new-chat-btn">+ محادثة جديدة</button>
+                <button type="button" class="btn btn-xs btn-outline" id="sup-refresh-btn" title="تحديث">↻</button>
+              </div>
             </div>
             <input type="search" class="input" id="sup-search-input" value="${esc(searchText)}" placeholder="بحث بالاسم أو الهاتف...">
             <div class="subtabs-bar" style="gap:0.28rem;">
@@ -2550,7 +2668,7 @@
 
         <section class="support-chat-pane">
           ${!activeTicket
-            ? `<div class="empty-card" style="margin:auto;border:0;"><strong>اختر محادثة من القائمة لبدء الرد</strong><small>المحادثة الكبيرة جاهزة للكتابة السريعة، مؤشر الكتابة المباشر، الرسائل الصوتية، والاتصال الفوري بضغطة زر.</small></div>`
+            ? `<div class="empty-card" style="margin:auto;border:0;"><strong>اختر محادثة أو ابدأ محادثة جديدة</strong><small>${isRest ? 'اضغط «+ محادثة جديدة» لاختيار أي مطعم أو سوبر ماركت وبدء الشات معه فوراً، أو اختر محادثة قائمة.' : 'اضغط «+ محادثة جديدة» لاختيار أي مندوب وبدء الشات معه فوراً، أو اختر محادثة قائمة.'}</small></div>`
             : `
               <header class="support-chat-header">
                 <div style="display:flex;align-items:center;gap:0.65rem;min-inline-size:0;">
@@ -2587,6 +2705,7 @@
               </div>
 
               <form class="support-composer" id="sup-composer-form">
+                <input type="file" id="sup-img-input" accept="image/*" hidden>
                 <div class="voice-preview-bar" id="sup-voice-bar" hidden>
                   <div id="sup-voice-status" class="voice-rec-timer"></div>
                   <audio id="sup-voice-audio" controls hidden style="max-inline-size:210px;block-size:34px;"></audio>
@@ -2599,6 +2718,7 @@
                   <button type="button" class="voice-rec-btn" id="sup-mic-btn" title="تسجيل رسالة صوتية" aria-label="تسجيل رسالة صوتية">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
                   </button>
+                  <button type="button" class="support-attach-btn" id="sup-img-btn" title="إرسال صورة" aria-label="إرسال صورة">📷</button>
                   <textarea class="input" id="sup-msg-input" rows="2" placeholder="${isRest ? 'اكتب ردك للمطعم هنا... (اضغط إرسال أو Enter)' : 'اكتب ردك للمندوب هنا... (اضغط إرسال أو Enter)'}"></textarea>
                   <button type="submit" class="btn btn-primary" id="sup-send-btn" style="block-size:46px;padding-inline:1.15rem;">إرسال</button>
                 </div>
@@ -2611,6 +2731,41 @@
     const stage = document.getElementById('sup-messages-stage');
     if (stage) stage.scrollTop = stage.scrollHeight;
 
+    root.querySelector('#sup-new-chat-btn')?.addEventListener('click', () => {
+      const items = isRest
+        ? state.restaurants.map(r => ({ id: r.id, name: r.name_ar || 'مطعم', sub: r.contact_phone || r.category_ar || '' }))
+        : state.drivers.map(d => ({ id: d.id, name: d.full_name || 'مندوب', sub: `${d.phone || ''} ${d.driver_code ? '• #' + d.driver_code : ''}` }));
+      document.getElementById('dm-title').textContent = isRest ? 'بدء محادثة دعم مع مطعم / شريك' : 'بدء محادثة دعم مع مندوب';
+      document.getElementById('dm-body').innerHTML = `
+        <div style="display:grid;gap:0.65rem;">
+          <input type="search" class="input" id="sup-picker-q" placeholder="ابحث بالاسم أو الهاتف أو الكود...">
+          <div id="sup-picker-list" style="display:grid;gap:0.4rem;max-block-size:55vh;overflow-y:auto;"></div>
+        </div>`;
+      const renderPickerRows = (qStr = '') => {
+        const q = qStr.trim().toLowerCase();
+        const list = items.filter(it => !q || `${it.name} ${it.sub}`.toLowerCase().includes(q));
+        const listEl = document.getElementById('sup-picker-list');
+        if (!listEl) return;
+        listEl.innerHTML = list.length === 0
+          ? `<div class="empty-card"><strong>لا توجد نتائج مطابقة</strong></div>`
+          : list.map(it => `
+              <button type="button" class="support-thread-item" data-pick-part="${esc(it.id)}">
+                <div class="support-thread-meta">
+                  <strong>${esc(it.name)}</strong>
+                  <small dir="ltr">${esc(it.sub)}</small>
+                </div>
+                <span class="badge badge-purple">فتح الشات ←</span>
+              </button>`).join('');
+        listEl.querySelectorAll('[data-pick-part]').forEach(pBtn => pBtn.addEventListener('click', async () => {
+          const pid = pBtn.dataset.pickPart;
+          document.getElementById('detail-modal').close();
+          await openOrCreateSupportChat(participantType, pid, pBtn);
+        }));
+      };
+      renderPickerRows('');
+      document.getElementById('sup-picker-q')?.addEventListener('input', (e) => renderPickerRows(e.target.value));
+      document.getElementById('detail-modal').showModal();
+    });
     root.querySelector('#sup-refresh-btn')?.addEventListener('click', () => loadLiveBootstrap());
     root.querySelector('#sup-search-input')?.addEventListener('input', (e) => { searchText = e.target.value; renderSupportStudioView(root, participantType); });
     root.querySelectorAll('[data-sf]').forEach(b => b.addEventListener('click', () => { subTab[filterKey] = b.dataset.sf; renderSupportStudioView(root, participantType); }));
@@ -2681,6 +2836,46 @@
             }
           }
         });
+      });
+
+      const imgBtn = document.getElementById('sup-img-btn');
+      const imgInput = document.getElementById('sup-img-input');
+      imgBtn?.addEventListener('click', () => imgInput?.click());
+      imgInput?.addEventListener('change', async () => {
+        const file = imgInput.files?.[0];
+        imgInput.value = '';
+        if (!file) return;
+        imgBtn.disabled = true;
+        try {
+          const uploaded = await window.SekkaApi.uploadSupportImage(tid, file);
+          await runAction('support_reply', {
+            ticketId: tid,
+            message_type: 'image',
+            message_text: 'صورة مرفقة من الدعم',
+            image_storage_path: uploaded.path
+          }, 'تم إرسال الصورة في المحادثة ✓', {
+            fullRefresh: false,
+            optimisticFn: (res) => {
+              const t = state.supportTickets.find(x => x.id === tid);
+              if (t && res.message) {
+                t.messages = t.messages || [];
+                t.messages.push(res.message);
+                t.updated_at = new Date().toISOString();
+                if (stage) {
+                  const pill = document.getElementById('sup-typing-pill');
+                  stage.innerHTML = renderSupportMessagesHtml(t.messages, isRest);
+                  if (pill) stage.appendChild(pill);
+                  bindZoomableMedia(stage);
+                  stage.scrollTop = stage.scrollHeight;
+                }
+              }
+            }
+          });
+        } catch (err) {
+          toast('تعذر إرسال الصورة: ' + err.message, 'error');
+        } finally {
+          imgBtn.disabled = false;
+        }
       });
 
       // Voice Notes Recorder (MediaRecorder -> support-audio bucket)
@@ -2856,6 +3051,32 @@
     }
   }
 
+  // فتح أو إنشاء تذكرة شات دعم مباشر لأي شريك أو مندوب فوراً
+  async function openOrCreateSupportChat(participantType, participantId, triggerEl = null) {
+    const isRest = participantType === 'restaurant';
+    const selKey = isRest ? 'restaurantSupportTicketId' : 'driverSupportTicketId';
+    const viewName = isRest ? 'restaurant-support' : 'driver-support';
+    const existing = state.supportTickets.find(t =>
+      isRest ? t.restaurant_id === participantId : t.driver_id === participantId
+    );
+    if (existing) {
+      subTab[selKey] = existing.id;
+      navigateView(viewName);
+      return;
+    }
+    const res = await runAction(
+      'support_get_or_create_ticket',
+      { participantType, participantId },
+      null,
+      { triggerEl, fullRefresh: false }
+    );
+    if (res?.ticket) {
+      state.supportTickets.unshift(res.ticket);
+      subTab[selKey] = res.ticket.id;
+      navigateView(viewName);
+    }
+  }
+
   // ============================================================================
   // 3. COURIERS, REAL DOCUMENTS & CHANGE REQUESTS
   // ============================================================================
@@ -2969,16 +3190,30 @@
         const drv = state.drivers.find(x => x.id === drvId);
         if (act === 'delete') {
           if (!confirm('تحذير: سيتم حذف المندوب وجميع مستنداته وصوره نهائياً من قاعدة البيانات. هل أنت متأكد؟')) return;
-          await runAction('driver_delete', { driverId: drvId }, 'تم حذف المندوب وجميع مستنداته نهائياً ✓', {
+          const deleteAuth = confirm('هل تريد أيضاً حذف حساب الدخول والبريد الإلكتروني بالكامل من التطبيق حتى لا يتمكن من الدخول نهائياً؟');
+          await runAction('driver_delete', { driverId: drvId, delete_auth_user: deleteAuth }, 'تم حذف المندوب وجميع بياناته نهائياً ✓', {
             triggerEl: btn,
-            optimisticFn: () => { state.drivers = state.drivers.filter(x => x.id !== drvId); }
+            optimisticFn: () => {
+              state.drivers = state.drivers.filter(x => x.id !== drvId);
+              if (deleteAuth) state.authUsers = state.authUsers.filter(u => u.id !== drvId);
+            }
           });
         } else if (act === 'edit') {
           openDriverEditModal(drvId);
         } else if (act === 'chat') {
-          const t = state.supportTickets.find(x => x.driver_id === drvId);
-          if (t) subTab.driverSupportTicketId = t.id;
-          navigateView('driver-support');
+          await openOrCreateSupportChat('driver', drvId, btn);
+        } else if (act === 'ban') {
+          const note = prompt('سبب الحظر الكامل وإغلاق الحساب على التطبيق (سيظهر للمندوب):', 'تم حظر حسابك وإيقافه من قِبل الإدارة.');
+          if (note === null) return;
+          await runAction('driver_review', { driverId: drvId, status: 'suspended', note, ban_auth_user: true }, 'تم حظر المندوب وإغلاق حسابه فوراً ✓', {
+            triggerEl: btn,
+            optimisticFn: () => {
+              if (!drv) return;
+              drv.account_status = 'suspended';
+              drv.availability_status = 'offline';
+              drv.is_banned = true;
+            }
+          });
         } else if (act === 'rejected' || act === 'needs_correction') {
           const note = prompt('اكتب سبب الرفض أو التعديل المطلوب (سيظهر للمندوب في التطبيق):', '');
           if (note === null) return;
@@ -3084,6 +3319,7 @@
             </div>
           </div>
           <div style="display:flex;gap:0.25rem;flex-wrap:wrap;justify-content:flex-end;">
+            ${d.is_banned ? `<span class="badge badge-red">محظور نهائياً</span>` : ''}
             ${statusBadge(d.account_status)}
             ${availBadge(d.availability_status)}
           </div>
@@ -3102,10 +3338,11 @@
         ${docsHtml}
 
         <div class="entity-actions">
-          ${d.account_status !== 'approved' ? `<button type="button" class="btn btn-sm btn-success" data-drv-action="${esc(d.id)}::approved">اعتماد وتفعيل ✓</button>` : ''}
+          ${(d.account_status !== 'approved' || d.is_banned) ? `<button type="button" class="btn btn-sm btn-success" data-drv-action="${esc(d.id)}::approved">${d.is_banned ? 'فك الحظر وإعادة التفعيل ✓' : 'اعتماد وتفعيل ✓'}</button>` : ''}
           ${d.account_status === 'pending' ? `<button type="button" class="btn btn-sm btn-orange" data-drv-action="${esc(d.id)}::needs_correction">طلب تعديل</button>` : ''}
           <button type="button" class="btn btn-sm btn-outline" data-drv-action="${esc(d.id)}::chat">شات الدعم</button>
-          ${d.account_status !== 'suspended' ? `<button type="button" class="btn btn-sm btn-outline" data-drv-action="${esc(d.id)}::suspended">إيقاف</button>` : `<button type="button" class="btn btn-sm btn-success" data-drv-action="${esc(d.id)}::approved">إعادة تفعيل</button>`}
+          ${d.account_status !== 'suspended' ? `<button type="button" class="btn btn-sm btn-outline" data-drv-action="${esc(d.id)}::suspended">إيقاف</button>` : ''}
+          ${!d.is_banned ? `<button type="button" class="btn btn-sm btn-orange" data-drv-action="${esc(d.id)}::ban">حظر الحساب</button>` : ''}
           <button type="button" class="btn btn-sm btn-outline" data-drv-action="${esc(d.id)}::edit">تعديل</button>
           <button type="button" class="btn btn-sm btn-danger" data-drv-action="${esc(d.id)}::delete">حذف نهائي</button>
         </div>
@@ -3229,18 +3466,27 @@
         const r = state.restaurants.find(x => x.id === rid);
         if (act === 'delete') {
           if (!confirm('حذف الشريك وجميع فروعه ومستنداته نهائياً من قاعدة البيانات؟')) return;
-          await runAction('restaurant_delete', { restaurantId: rid }, 'تم حذف الشريك نهائياً ✓', {
+          const deleteAuth = confirm('هل تريد أيضاً حذف حساب الدخول والبريد الإلكتروني للمالك من النظام بالكامل؟');
+          await runAction('restaurant_delete', { restaurantId: rid, delete_auth_user: deleteAuth }, 'تم حذف الشريك وجميع بياناته نهائياً ✓', {
             triggerEl: btn,
-            optimisticFn: () => { state.restaurants = state.restaurants.filter(x => x.id !== rid); }
+            optimisticFn: () => {
+              state.restaurants = state.restaurants.filter(x => x.id !== rid);
+              if (deleteAuth && r?.owner_user_id) state.authUsers = state.authUsers.filter(u => u.id !== r.owner_user_id);
+            }
           });
         } else if (act === 'edit') {
           openPartnerEditModal(rid);
         } else if (act === 'add_branch') {
           openAddBranchModal(rid);
         } else if (act === 'chat') {
-          const t = state.supportTickets.find(x => x.restaurant_id === rid);
-          if (t) subTab.restaurantSupportTicketId = t.id;
-          navigateView('restaurant-support');
+          await openOrCreateSupportChat('restaurant', rid, btn);
+        } else if (act === 'BAN') {
+          const note = prompt('اكتب سبب حظر المطعم وإيقاف حساب المالك فوراً:', 'تم حظر المطعم وإيقاف الحساب من قِبل الإدارة.');
+          if (note === null) return;
+          await runAction('restaurant_review', { restaurantId: rid, status: 'SUSPENDED', note, ban_auth_user: true }, 'تم حظر المطعم وإغلاق حساب المالك فوراً ✓', {
+            triggerEl: btn,
+            optimisticFn: () => { if (r) { r.verification_status = 'SUSPENDED'; r.is_active = false; r.is_banned = true; r.owner_is_banned = true; } }
+          });
         } else if (act === 'internal_note') {
           if (!r?.latest_request?.id) return toast('لا يوجد طلب تسجيل مرتبط لإضافة ملاحظة عليه', 'orange');
           const note = prompt('ملاحظة إدارية داخلية (لا تظهر للمطعم):', '');
@@ -3288,11 +3534,14 @@
               <small>${esc(r.category_ar || 'مطعم')} • المالك: ${esc(r.owner_full_name_ar || '—')}</small>
             </div>
           </div>
-          ${statusBadge(r.verification_status)}
+          <div style="display:flex;gap:0.25rem;flex-wrap:wrap;justify-content:flex-end;">
+            ${(r.is_banned || r.owner_is_banned) ? `<span class="badge badge-red">الحساب محظور</span>` : ''}
+            ${statusBadge(r.verification_status)}
+          </div>
         </div>
         <div class="entity-info-chips">
           ${r.contact_phone ? `<a class="info-chip" href="tel:${esc(r.contact_phone)}" dir="ltr" style="color:#15803D;font-weight:800;">اتصال: ${esc(r.contact_phone)}</a>` : ''}
-          ${r.email ? `<span class="info-chip" dir="ltr">${esc(r.email)}</span>` : ''}
+          ${(r.owner_email || r.email) ? `<span class="info-chip" dir="ltr">${esc(r.owner_email || r.email)}</span>` : ''}
           <span class="info-chip">${r.is_active ? 'نشط ✓' : 'متوقف'}</span>
           <span class="info-chip">${branches.length} فرع</span>
           ${r.allow_resubmission ? `<span class="info-chip" style="color:var(--brand-orange-dark);">مسموح بإعادة الرفع</span>` : ''}
@@ -3333,9 +3582,11 @@
         </div>` : ''}
 
         <div class="entity-actions">
-          ${r.verification_status !== 'APPROVED' ? `<button type="button" class="btn btn-sm btn-success" data-rest-act="${esc(r.id)}::APPROVED">اعتماد وتفعيل ✓</button>` : ''}
+          ${(r.verification_status !== 'APPROVED' || !r.is_active || r.is_banned) ? `<button type="button" class="btn btn-sm btn-success" data-rest-act="${esc(r.id)}::APPROVED">${r.is_banned ? 'فك الحظر وتفعيل المطعم ✓' : 'اعتماد وتفعيل ✓'}</button>` : ''}
           <button type="button" class="btn btn-sm btn-orange" data-rest-act="${esc(r.id)}::NEEDS_CORRECTION">طلب تعديل</button>
           <button type="button" class="btn btn-sm btn-outline" data-rest-act="${esc(r.id)}::chat">شات الدعم</button>
+          ${r.verification_status !== 'SUSPENDED' ? `<button type="button" class="btn btn-sm btn-outline" data-rest-act="${esc(r.id)}::SUSPENDED">إيقاف</button>` : ''}
+          ${!(r.is_banned || r.owner_is_banned) ? `<button type="button" class="btn btn-sm btn-orange" data-rest-act="${esc(r.id)}::BAN">حظر الحساب</button>` : ''}
           <button type="button" class="btn btn-sm btn-outline" data-rest-act="${esc(r.id)}::add_branch">+ فرع</button>
           <button type="button" class="btn btn-sm btn-outline" data-rest-act="${esc(r.id)}::edit">تعديل</button>
           <button type="button" class="btn btn-sm btn-outline" data-rest-act="${esc(r.id)}::internal_note">ملاحظة</button>
@@ -3533,8 +3784,9 @@
                 <option value="RESTAURANT_SETTLED_DIRECTLY" ${ps.invoice_collection_policy === 'RESTAURANT_SETTLED_DIRECTLY' ? 'selected' : ''}>تسوية مباشرة مع المطعم</option>
               </select>
             </div>
-            <div class="field"><label>عمولة المطعم % (اختياري)</label><input class="input num" type="number" min="0" max="100" step="0.5" id="ps-rest-comm" value="${ps.restaurant_commission_percent ?? ''}"></div>
+            <div class="field"><label>عمولة المطعم % على الفاتورة (اختياري)</label><input class="input num" type="number" min="0" max="100" step="0.5" id="ps-rest-comm" value="${ps.restaurant_commission_percent ?? ''}"></div>
             <div class="field"><label>عمولة المندوب % (اختياري)</label><input class="input num" type="number" min="0" max="100" step="0.5" id="ps-drv-comm" value="${ps.driver_commission_percent ?? ''}"></div>
+            <div class="field"><label>عمولة المندوب الثابتة على المطعم لكل أوردر موصّل أو ملغي (ج.م)</label><input class="input num" type="number" min="0" step="0.5" id="ps-courier-fee" value="${Number(ps.restaurant_courier_fee_egp ?? 5)}"></div>
           </div>
           <button type="submit" class="btn btn-primary" id="ctrl-save-btn">حفظ جميع الإعدادات وتطبيقها فوراً ✓</button>
         </form>`;
@@ -3562,7 +3814,8 @@
             price_per_extra_km: Number(document.getElementById('ps-extra-km').value),
             invoice_collection_policy: document.getElementById('ps-inv-policy').value,
             restaurant_commission_percent: document.getElementById('ps-rest-comm').value,
-            driver_commission_percent: document.getElementById('ps-drv-comm').value
+            driver_commission_percent: document.getElementById('ps-drv-comm').value,
+            restaurant_courier_fee_egp: Number(document.getElementById('ps-courier-fee').value || 0)
           },
           auditNote: 'تحديث مفاتيح التطبيقات والتسعير وسياسة الفواتير'
         }, 'تم حفظ وتطبيق الإعدادات فوراً ✓', { triggerEl: document.getElementById('ctrl-save-btn') });
@@ -3735,19 +3988,36 @@
     const body = root.querySelector('#sys-tab-body');
 
     if (tab === 'users' && isOwner) {
+      const userFilter = subTab.userFilter || 'ALL';
+      const userQ = String(subTab.userSearch || '').trim().toLowerCase();
+      const filteredUsers = state.authUsers.filter(u => {
+        const isBan = Boolean(u.is_banned) || Boolean(u.banned_until && new Date(u.banned_until).getTime() > Date.now());
+        if (userFilter === 'BANNED' && !isBan) return false;
+        if (userFilter === 'ACTIVE' && isBan) return false;
+        if (userQ) {
+          return `${u.full_name || ''} ${u.email || ''} ${u.phone || ''} ${u.account_type || ''}`.toLowerCase().includes(userQ);
+        }
+        return true;
+      });
       body.innerHTML = `
         <div class="panel">
           <div class="panel-head">
             <div>
-              <h2>إدارة حسابات الدخول بالتطبيقات (${state.authUsers.length})</h2>
-              <small style="color:var(--text-muted);">التأكيد التلقائي للبريد مفعّل الآن • يمكنك تأكيد أي حساب أو تغيير نوعه أو حذفه بالكامل بضغطة واحدة.</small>
+              <h2>إدارة حسابات الدخول والإيميلات بالتطبيقات (${filteredUsers.length} / ${state.authUsers.length})</h2>
+              <small style="color:var(--text-muted);">يمكنك البحث بأي إيميل أو هاتف، وحظر الإيميل وإغلاق الحساب أو حذفه نهائياً بالكامل.</small>
+            </div>
+            <div class="subtabs-bar" style="gap:0.3rem;">
+              <button type="button" class="subtab-pill ${userFilter === 'ALL' ? 'active' : ''}" data-uf="ALL">الكل</button>
+              <button type="button" class="subtab-pill ${userFilter === 'ACTIVE' ? 'active' : ''}" data-uf="ACTIVE">النشطة</button>
+              <button type="button" class="subtab-pill ${userFilter === 'BANNED' ? 'active' : ''}" data-uf="BANNED">المحظورة</button>
             </div>
           </div>
-          ${state.authUsers.length === 0
-            ? `<div class="empty-card"><strong>لا توجد حسابات مسجلة في التطبيقات بعد</strong></div>`
-            : `<div class="entity-grid">${state.authUsers.map(u => {
+          <input type="search" class="input" id="auth-users-search" value="${esc(subTab.userSearch || '')}" placeholder="ابحث بالبريد الإلكتروني أو الاسم أو رقم الهاتف...">
+          ${filteredUsers.length === 0
+            ? `<div class="empty-card"><strong>لا توجد حسابات مطابقة في التطبيقات</strong></div>`
+            : `<div class="entity-grid">${filteredUsers.map(u => {
                 const confirmed = Boolean(u.email_confirmed_at);
-                const banned = Boolean(u.banned_until && new Date(u.banned_until).getTime() > Date.now());
+                const banned = Boolean(u.is_banned) || Boolean(u.banned_until && new Date(u.banned_until).getTime() > Date.now());
                 return `
                   <article class="entity-card">
                     <div class="entity-head">
@@ -3765,13 +4035,21 @@
                     <div class="entity-actions">
                       ${!confirmed ? `<button type="button" class="btn btn-sm btn-success" data-u-confirm="${esc(u.id)}">تأكيد البريد الآن ✓</button>` : ''}
                       <button type="button" class="btn btn-sm btn-outline" data-u-role="${esc(u.id)}::${u.account_type === 'RESTAURANT' ? 'DRIVER' : 'RESTAURANT'}">تحويل إلى ${u.account_type === 'RESTAURANT' ? 'مندوب' : 'مطعم'}</button>
-                      <button type="button" class="btn btn-sm btn-orange" data-u-ban="${esc(u.id)}::${!banned}">${banned ? 'فك الحظر' : 'حظر'}</button>
+                      <button type="button" class="btn btn-sm ${banned ? 'btn-success' : 'btn-orange'}" data-u-ban="${esc(u.id)}::${!banned}">${banned ? 'فك الحظر ✓' : 'حظر الإيميل والحساب'}</button>
                       <button type="button" class="btn btn-sm btn-danger" data-u-del="${esc(u.id)}">حذف الحساب نهائياً</button>
                     </div>
                   </article>`;
               }).join('')}</div>`}
         </div>`;
 
+      body.querySelectorAll('[data-uf]').forEach(b => b.addEventListener('click', () => {
+        subTab.userFilter = b.dataset.uf;
+        renderSystemView(root);
+      }));
+      body.querySelector('#auth-users-search')?.addEventListener('input', (e) => {
+        subTab.userSearch = e.target.value;
+        renderSystemView(root);
+      });
       body.querySelectorAll('[data-u-confirm]').forEach(b => b.addEventListener('click', () => {
         const userId = b.dataset.uConfirm;
         runAction('auth_user_confirm', { userId }, 'تم تأكيد البريد الإلكتروني للحساب فوراً ✓', {
@@ -3788,7 +4066,19 @@
       }));
       body.querySelectorAll('[data-u-ban]').forEach(b => b.addEventListener('click', () => {
         const [userId, next] = b.dataset.uBan.split('::');
-        runAction('auth_user_ban', { userId, ban: next === 'true' }, next === 'true' ? 'تم حظر الحساب' : 'تم فك الحظر ✓', { triggerEl: b });
+        const banFlag = next === 'true';
+        const reason = banFlag ? prompt('سبب حظر هذا الإيميل والحساب (اختياري):', 'تم حظر الحساب وإيقافه من قِبل الإدارة.') : '';
+        if (banFlag && reason === null) return;
+        runAction('auth_user_ban', { userId, ban: banFlag, reason: reason || '' }, banFlag ? 'تم حظر الإيميل وإيقاف الحساب وسحب جلساته ✓' : 'تم فك حظر الحساب ✓', {
+          triggerEl: b,
+          optimisticFn: () => {
+            const u = state.authUsers.find(x => x.id === userId);
+            if (u) {
+              u.is_banned = banFlag;
+              u.banned_until = banFlag ? new Date(Date.now() + 87600 * 3600 * 1000).toISOString() : null;
+            }
+          }
+        });
       }));
       body.querySelectorAll('[data-u-del]').forEach(b => b.addEventListener('click', () => {
         if (!confirm('تحذير: سيتم حذف هذا الحساب بالكامل (بيانات الدخول + ملف المندوب/المطعم + جميع المستندات) نهائياً. هل أنت متأكد؟')) return;
@@ -3798,6 +4088,7 @@
           optimisticFn: () => {
             state.authUsers = state.authUsers.filter(x => x.id !== userId);
             state.drivers = state.drivers.filter(x => x.id !== userId);
+            state.restaurants = state.restaurants.filter(x => x.owner_user_id !== userId);
           }
         });
       }));

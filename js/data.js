@@ -109,6 +109,9 @@ window.createEmptySekkaState = function createEmptySekkaState() {
     orders: [],
     orderReceipts: [],
     restaurantLedger: [],
+    courierFeeLedger: [],
+    courierFeeSummary: [],
+    courierFeeTableReady: false,
     restaurantSettlements: [],
     driverSettlements: [],
     driverChangeRequests: [],
@@ -153,6 +156,7 @@ window.createEmptySekkaState = function createEmptySekkaState() {
       min_delivery_fee: 50,
       base_distance_km: 3,
       price_per_extra_km: 8,
+      restaurant_courier_fee_egp: 5,
       restaurant_commission_percent: null,
       driver_commission_percent: null,
       invoice_collection_policy: 'PENDING_DECISION'

@@ -173,15 +173,17 @@
             ${window.SekkaAuth.GOOGLE_ICON_SVG}
             <span>فتح صفحة Google الرسمية</span>
           </button>`;
-        drawerSlot.querySelector('#drawer-google-btn').addEventListener('click', () => {
+        const drawerFallbackBtn = drawerSlot.querySelector('#drawer-google-btn');
+        drawerFallbackBtn.addEventListener('click', () => {
           setDrawerOpen(false);
           handleOfficialGoogleClick();
         });
+        // إخفاء الزر الاحتياطي تلقائياً فور ظهور زر جوجل الرسمي لمنع التكرار
         window.SekkaAuth.mountOfficialGoogleButton(
           drawerSlot.querySelector('#drawer-gis-btn-slot'),
           (s) => { setDrawerOpen(false); afterGoogleSignIn(s); },
           { size: 'large', width: 260, enableOneTap: false }
-        );
+        ).then((mounted) => { if (mounted && drawerFallbackBtn) drawerFallbackBtn.hidden = true; });
       }
     } else {
       const initial = esc((session.name || 'U').trim().charAt(0).toUpperCase());
@@ -260,9 +262,20 @@
     const grid = document.getElementById('public-downloads-grid');
     if (!grid) return;
     const rel = publicState.controls.app_releases || {};
+    // منع استبدال رابط تطبيق المطاعم بروابط مستودعات خاصة غير متاحة للزوار
+    const safeReleases = {};
+    ['partnerApp', 'deliveryApp'].forEach(key => {
+      const defaults = window.createEmptySekkaState().appControls.app_releases[key] || {};
+      const incoming = rel[key] || {};
+      const isPrivateRepoUrl = /github\.com\/ffartka7-boop\/sekka-food/i.test(String(incoming.downloadUrl || ''));
+      safeReleases[key] = isPrivateRepoUrl
+        ? { ...defaults, ...incoming, downloadUrl: defaults.downloadUrl, storeUrl: defaults.storeUrl, fileName: defaults.fileName }
+        : incoming;
+    });
+
     const cards = [
-      { key: 'partnerApp', badge: 'للمطاعم والسوبر ماركت', btnClass: 'btn-primary', iconClass: '', data: rel.partnerApp },
-      { key: 'deliveryApp', badge: 'لمندوبي التوصيل', btnClass: 'btn-orange', iconClass: 'orange', data: rel.deliveryApp }
+      { key: 'partnerApp', badge: 'للمطاعم والسوبر ماركت', btnClass: 'btn-primary', iconClass: '', data: safeReleases.partnerApp },
+      { key: 'deliveryApp', badge: 'لمندوبي التوصيل', btnClass: 'btn-orange', iconClass: 'orange', data: safeReleases.deliveryApp }
     ].filter(c => c.data && c.data.published !== false);
 
     if (!cards.length) {
@@ -270,9 +283,9 @@
       return;
     }
 
-    // Keep hero & mobile sticky glowing download buttons synced with live releases
+    // مزامنة أزرار التحميل في الصفحة والشريط السفلي مع الروابط الآمنة المتاحة
     ['partnerApp', 'deliveryApp'].forEach(key => {
-      const app = rel[key];
+      const app = safeReleases[key];
       const liveHref = app?.downloadUrl || app?.storeUrl || '';
       document.querySelectorAll(`[data-apk-trigger="${key}"]`).forEach(el => {
         if (liveHref) el.setAttribute('href', liveHref);
@@ -280,9 +293,9 @@
       });
     });
     const foodVer = document.getElementById('hero-food-ver');
-    if (foodVer && rel.partnerApp?.version) foodVer.textContent = `للمطاعم والسوبر ماركت • إصدار ${rel.partnerApp.version}`;
+    if (foodVer && safeReleases.partnerApp?.version) foodVer.textContent = `للمطاعم والسوبر ماركت • إصدار ${safeReleases.partnerApp.version}`;
     const drvVer = document.getElementById('hero-drv-ver');
-    if (drvVer && rel.deliveryApp?.version) drvVer.textContent = `للمناديب • إصدار ${rel.deliveryApp.version} — مباشر`;
+    if (drvVer && safeReleases.deliveryApp?.version) drvVer.textContent = `للمناديب • إصدار ${safeReleases.deliveryApp.version} — مباشر`;
 
     grid.innerHTML = cards.map(c => {
       const app = c.data;

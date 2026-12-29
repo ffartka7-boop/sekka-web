@@ -269,8 +269,85 @@ async function logAudit(sb, me, scope, action, target, note = "") {
     });
   } catch (_) {}
 }
+// حظر أو فك حظر المستخدم وسحب جلساته النشطة وإيقاف حساباته المتصلة فوراً
+async function revokeAndBanAuthUser(sb, userId, ban, reasonAr = "") {
+  if (!userId) return { ok: false, error: "MISSING_USER_ID" };
+  const nowIso = new Date().toISOString();
+  const { error: authErr } = await sb.auth.admin.updateUserById(userId, {
+    ban_duration: ban ? "87600h" : "none"
+  });
+  if (authErr) {
+    return { ok: false, error: authErr.message };
+  }
+  if (ban) {
+    // سحب جميع رموز التجديد والجلسات النشطة فوراً لو دالة الحظر السريع موجودة بقاعدة البيانات
+    try {
+      await sb.rpc("rpc_admin_revoke_user_sessions", { p_user_id: userId });
+    } catch (_) {}
+  }
+  try {
+    const profPatch = {
+      is_banned: ban,
+      ban_reason_ar: ban ? (reasonAr || "تم حظر الحساب وإيقافه من قِبل الإدارة.") : null,
+      banned_at: ban ? nowIso : null,
+      force_logout_after: ban ? nowIso : null
+    };
+    const { error: profErr } = await sb.from("profiles").update(profPatch).eq("id", userId);
+    if (profErr) {
+      await sb.from("profiles").update({ updated_at: nowIso }).eq("id", userId);
+    }
+  } catch (_) {}
+  if (ban) {
+    await sb.from("restaurants").update({
+      verification_status: "SUSPENDED",
+      is_active: false,
+      allow_resubmission: false
+    }).eq("owner_user_id", userId);
+    await sb.from("drivers").update({
+      account_status: "suspended",
+      availability_status: "offline"
+    }).eq("id", userId);
+  }
+  return { ok: true };
+}
+
+// حذف طلب بالكامل مع تنظيف صوره وجميع الجداول المرتبطة به
+async function purgeOrderSafe(sb, orderId) {
+  if (!orderId) return { ok: false, error: "MISSING_ORDER_ID" };
+  const { data: ord } = await sb.from("delivery_orders").select("receipt_storage_path, pickup_proof_photo_path, delivery_proof_photo_path, order_reference_number").eq("id", orderId).maybeSingle();
+  if (ord?.receipt_storage_path) {
+    await sb.storage.from("order-receipts").remove([ord.receipt_storage_path]);
+  }
+  const proofPaths = [ord?.pickup_proof_photo_path, ord?.delivery_proof_photo_path].filter(Boolean);
+  if (proofPaths.length) {
+    await sb.storage.from("delivery-proofs").remove(proofPaths);
+  }
+  const { error: rpcErr } = await sb.rpc("rpc_admin_purge_order", { p_order_id: orderId });
+  if (!rpcErr) {
+    return { ok: true, ord };
+  }
+  // المسار الاحتياطي لو دالة الحذف الذري لم تُطبق في قاعدة البيانات بعد
+  await sb.from("restaurant_courier_fee_ledger").delete().eq("order_id", orderId);
+  await sb.from("settlement_items").delete().eq("order_id", orderId);
+  await sb.from("driver_settlement_items").delete().eq("order_id", orderId);
+  await sb.from("restaurant_financial_ledger").delete().eq("order_id", orderId);
+  await sb.from("driver_financial_ledger").delete().eq("order_id", orderId);
+  await sb.from("order_return_requests").delete().eq("order_id", orderId);
+  await sb.from("delivery_order_items").delete().eq("order_id", orderId);
+  await sb.from("order_receipts").delete().eq("order_id", orderId);
+  await sb.from("order_protected_contacts").delete().eq("order_id", orderId);
+  await sb.from("delivery_verification_codes").delete().eq("order_id", orderId);
+  await sb.from("driver_order_events").delete().eq("order_id", orderId);
+  await sb.from("order_status_history").delete().eq("order_id", orderId);
+  await sb.from("delivery_locations").delete().eq("order_id", orderId);
+  await sb.from("restaurant_notifications").delete().eq("order_id", orderId);
+  const { error: delErr } = await sb.from("delivery_orders").delete().eq("id", orderId);
+  if (delErr) return { ok: false, error: delErr.message };
+  return { ok: true, ord };
+}
+
 async function buildBootstrapPayload(sb, me) {
-  const [driversRes, driverDocsRes, driverReqsRes, driverLocsRes, restaurantsRes, branchesRes, restDocsRes, restReqsRes, restNotesRes, ordersRes, orderItemsRes, orderReceiptsRes, orderHistoryRes, orderContactsRes, ledgerRes, restSettleRes, drvSettleRes, notifsRes, zonesRes, citiesRes, controlsRes, settingsRes, webAppsRes, ticketsRes, messagesRes, typingRes, profilesRes, adminsRes, auditRes, authUsersRes, driverChangeReqsRes, returnReqsRes, driverEventsRes, proofStatsRes, cleanupRunsRes] = await Promise.all([
+  const [driversRes, driverDocsRes, driverReqsRes, driverLocsRes, restaurantsRes, branchesRes, restDocsRes, restReqsRes, restNotesRes, ordersRes, orderItemsRes, orderReceiptsRes, orderHistoryRes, orderContactsRes, ledgerRes, restSettleRes, drvSettleRes, notifsRes, zonesRes, citiesRes, controlsRes, settingsRes, webAppsRes, ticketsRes, messagesRes, typingRes, profilesRes, adminsRes, auditRes, authUsersRes, driverChangeReqsRes, returnReqsRes, driverEventsRes, proofStatsRes, cleanupRunsRes, courierFeeRes] = await Promise.all([
     sb.from("drivers").select("*").order("created_at", {
       ascending: false
     }).limit(500),
@@ -349,7 +426,7 @@ async function buildBootstrapPayload(sb, me) {
       ascending: false
     }).limit(120),
     me.isOwner ? sb.auth.admin.listUsers({
-      perPage: 200
+      perPage: 1000
     }) : Promise.resolve({
       data: {
         users: []
@@ -369,7 +446,10 @@ async function buildBootstrapPayload(sb, me) {
     }),
     sb.from("storage_cleanup_runs").select("*").eq("bucket_id", "delivery-proofs").order("executed_at", {
       ascending: false
-    }).limit(15)
+    }).limit(15),
+    sb.from("restaurant_courier_fee_ledger").select("*").order("recognized_at", {
+      ascending: false
+    }).limit(600)
   ]);
   const drivers = driversRes.data || [];
   const driverDocs = driverDocsRes.data || [];
@@ -483,6 +563,14 @@ async function buildBootstrapPayload(sb, me) {
       pendingChangeCountByDriver.set(cr.driver_id, (pendingChangeCountByDriver.get(cr.driver_id) || 0) + 1);
     }
   }
+  const profileMap = new Map(profiles.map((p)=>[
+      p.id,
+      p
+    ]));
+  const authUserById = new Map(rawAuthUsers.map((u)=>[
+      String(u.id || ""),
+      u
+    ]));
   const resolveDriverImgUrl = (path)=>{
     if (!path) return "";
     if (String(path).startsWith("https://")) return String(path);
@@ -496,8 +584,14 @@ async function buildBootstrapPayload(sb, me) {
     const isGoogleProfile = profileStr.includes("googleusercontent.com");
     const resolvedProfileUrl = resolveDriverImgUrl(d.profile_image);
     const preferredAvatar = (!isGoogleProfile && resolvedProfileUrl) || personalDocUrl || resolvedProfileUrl || "";
+    const prof = profileMap.get(d.id);
+    const aUser = authUserById.get(d.id);
     return {
       ...d,
+      email: d.email || prof?.email || aUser?.email || "",
+      is_banned: Boolean(prof?.is_banned) || Boolean(aUser?.banned_until && Date.parse(aUser.banned_until) > Date.now()),
+      ban_reason_ar: prof?.ban_reason_ar || "",
+      banned_until: aUser?.banned_until || null,
       avatar_url: preferredAvatar,
       personal_photo_url: personalDocUrl || (!isGoogleProfile ? resolvedProfileUrl : "") || resolvedProfileUrl || "",
       google_avatar_url: isGoogleProfile ? profileStr : "",
@@ -550,8 +644,16 @@ async function buildBootstrapPayload(sb, me) {
     if (logoUrl) restLogoMap.set(r.id, logoUrl);
     if (storefrontUrl) restStorefrontMap.set(r.id, storefrontUrl);
     if (r.contact_phone) restPhoneMap.set(r.id, String(r.contact_phone));
+    const ownerProf = r.owner_user_id ? profileMap.get(r.owner_user_id) : null;
+    const ownerAuth = r.owner_user_id ? authUserById.get(r.owner_user_id) : null;
+    const ownerIsBanned = Boolean(ownerProf?.is_banned) || Boolean(ownerAuth?.banned_until && Date.parse(ownerAuth.banned_until) > Date.now());
     return {
       ...r,
+      owner_email: ownerProf?.email || ownerAuth?.email || "",
+      owner_is_banned: ownerIsBanned,
+      is_banned: ownerIsBanned,
+      ban_reason_ar: ownerProf?.ban_reason_ar || "",
+      banned_until: ownerAuth?.banned_until || null,
       logo_signed_url: logoUrl,
       storefront_signed_url: storefrontUrl,
       branches: branchesByRest.get(r.id) || [],
@@ -732,6 +834,94 @@ async function buildBootstrapPayload(sb, me) {
       order_reference_number: ord?.order_reference_number || ord?.order_number || ""
     };
   });
+  // حساب عمولة المندوب الثابتة (٥ جنيه افتراضياً لكل أوردر اتوصل أو اتلغى أو رجع) بشكل مستقل عن الفواتير
+  const courierFeeUnit = Number(settingsRes.data?.restaurant_courier_fee_egp ?? 5) >= 0 ? Number(settingsRes.data?.restaurant_courier_fee_egp ?? 5) : 5;
+  const courierFeeTableReady = !courierFeeRes?.error;
+  const rawCourierFees = Array.isArray(courierFeeRes?.data) ? courierFeeRes.data : [];
+  const enrichedCourierFeeLedger = courierFeeTableReady
+    ? rawCourierFees.map((cf)=>{
+        const ord = orderMap.get(cf.order_id);
+        return {
+          ...cf,
+          restaurant_name: restNameMap.get(cf.restaurant_id) || "مطعم",
+          driver_name: cf.driver_id ? driverNameMap.get(cf.driver_id) || "مندوب" : "",
+          order_reference_number: cf.order_reference_number || ord?.order_reference_number || ord?.order_number || "",
+          order_number: cf.order_number ?? ord?.order_number ?? null
+        };
+      })
+    : orders
+        .filter((o)=>["DELIVERED", "COMPLETED", "RETURNED_TO_RESTAURANT", "CANCELLED"].includes(String(o.status || "")))
+        .map((o)=>({
+          id: `preview-${o.id}`,
+          order_id: o.id,
+          restaurant_id: o.restaurant_id,
+          driver_id: o.assigned_driver_id || o.cancelled_by_driver_id || null,
+          restaurant_name: restNameMap.get(o.restaurant_id) || "مطعم",
+          driver_name: (o.assigned_driver_id || o.cancelled_by_driver_id) ? driverNameMap.get(o.assigned_driver_id || o.cancelled_by_driver_id) || "مندوب" : "",
+          order_number: o.order_number || null,
+          order_reference_number: o.order_reference_number || o.order_number || "",
+          order_final_status: o.status,
+          event_reason: o.status === "CANCELLED" ? "CANCELLED" : (o.status === "RETURNED_TO_RESTAURANT" ? "RETURNED" : "DELIVERED"),
+          had_driver_assigned: Boolean(o.assigned_driver_id || o.cancelled_by_driver_id),
+          fee_amount_egp: courierFeeUnit,
+          fee_status: "DUE",
+          recognized_at: o.delivered_at || o.returned_to_restaurant_at || o.cancelled_at || o.updated_at || o.created_at,
+          settled_at: null,
+          virtual_preview: true
+        }));
+  const courierSummaryMap = new Map();
+  for (const r of restaurants){
+    courierSummaryMap.set(r.id, {
+      restaurant_id: r.id,
+      restaurant_name: r.name_ar || "مطعم",
+      total_orders: 0,
+      delivered_count: 0,
+      returned_count: 0,
+      cancelled_count: 0,
+      total_fee_egp: 0,
+      due_fee_egp: 0,
+      settled_fee_egp: 0,
+      waived_fee_egp: 0,
+      last_recognized_at: null
+    });
+  }
+  for (const row of enrichedCourierFeeLedger){
+    const rid = row.restaurant_id;
+    if (!rid) continue;
+    if (!courierSummaryMap.has(rid)) {
+      courierSummaryMap.set(rid, {
+        restaurant_id: rid,
+        restaurant_name: row.restaurant_name || "مطعم",
+        total_orders: 0,
+        delivered_count: 0,
+        returned_count: 0,
+        cancelled_count: 0,
+        total_fee_egp: 0,
+        due_fee_egp: 0,
+        settled_fee_egp: 0,
+        waived_fee_egp: 0,
+        last_recognized_at: null
+      });
+    }
+    const bucket = courierSummaryMap.get(rid);
+    const amt = Number(row.fee_amount_egp || 0);
+    const st = String(row.fee_status || "DUE");
+    if (st !== "WAIVED") {
+      bucket.total_orders += 1;
+      bucket.total_fee_egp += amt;
+      if (row.event_reason === "CANCELLED") bucket.cancelled_count += 1;
+      else if (row.event_reason === "RETURNED") bucket.returned_count += 1;
+      else bucket.delivered_count += 1;
+    } else {
+      bucket.waived_fee_egp += amt;
+    }
+    if (st === "DUE") bucket.due_fee_egp += amt;
+    else if (st === "SETTLED") bucket.settled_fee_egp += amt;
+    if (row.recognized_at && (!bucket.last_recognized_at || Date.parse(row.recognized_at) > Date.parse(bucket.last_recognized_at))) {
+      bucket.last_recognized_at = row.recognized_at;
+    }
+  }
+  const courierFeeSummary = Array.from(courierSummaryMap.values()).filter((x)=>x.total_orders > 0 || x.waived_fee_egp > 0).sort((a, b)=>b.due_fee_egp - a.due_fee_egp || b.total_orders - a.total_orders);
   const enrichedRestSettles = restSettles.map((s)=>({
       ...s,
       restaurant_name: restNameMap.get(s.restaurant_id) || "مطعم"
@@ -810,10 +1000,6 @@ async function buildBootstrapPayload(sb, me) {
         messages: tMsgs
       };
     });
-  const profileMap = new Map(profiles.map((p)=>[
-      p.id,
-      p
-    ]));
   const enrichedAuthUsers = rawAuthUsers.map((u)=>{
     const id = String(u.id || "");
     const prof = profileMap.get(id);
@@ -825,6 +1011,9 @@ async function buildBootstrapPayload(sb, me) {
       account_type: prof?.account_type || "DRIVER",
       email_confirmed_at: u.email_confirmed_at || null,
       banned_until: u.banned_until || null,
+      is_banned: Boolean(prof?.is_banned) || Boolean(u.banned_until && Date.parse(u.banned_until) > Date.now()),
+      ban_reason_ar: prof?.ban_reason_ar || "",
+      banned_at: prof?.banned_at || null,
       created_at: u.created_at || prof?.created_at || null,
       last_sign_in_at: u.last_sign_in_at || null
     };
@@ -838,6 +1027,9 @@ async function buildBootstrapPayload(sb, me) {
     orders: enrichedOrders,
     orderReceipts: enrichedReceipts,
     restaurantLedger: enrichedLedger,
+    courierFeeLedger: enrichedCourierFeeLedger,
+    courierFeeSummary,
+    courierFeeTableReady,
     restaurantSettlements: enrichedRestSettles,
     driverSettlements: enrichedDrvSettles,
     notifications: enrichedNotifs,
@@ -1104,6 +1296,11 @@ Deno.serve(async (req)=>{
           rejection_reason: note
         }).eq("driver_id", driverId).eq("verification_status", "pending");
       }
+      if (body.ban_auth_user === true) {
+        await revokeAndBanAuthUser(sb, driverId, true, note || "تم حظر حساب المندوب وإيقافه من الإدارة");
+      } else if (decision === "approved" && body.unban_auth_user !== false) {
+        await revokeAndBanAuthUser(sb, driverId, false);
+      }
       await logAudit(sb, me, "المناديب", `تحديث حالة مندوب (${decision})`, drv?.full_name || driverId, note);
       return jsonResp({
         ok: true
@@ -1193,28 +1390,49 @@ Deno.serve(async (req)=>{
       const { data: docs } = await sb.from("driver_documents").select("storage_path").eq("driver_id", driverId);
       const paths = (docs || []).map((d)=>d.storage_path).filter(Boolean);
       if (paths.length) await sb.storage.from("driver-documents").remove(paths);
-      if (drv?.profile_image) await sb.storage.from("driver-avatars").remove([
-        drv.profile_image
-      ]);
-      await sb.from("driver_documents").delete().eq("driver_id", driverId);
-      await sb.from("driver_locations").delete().eq("driver_id", driverId);
-      await sb.from("driver_registration_requests").delete().eq("driver_id", driverId);
+      if (drv?.profile_image && !String(drv.profile_image).startsWith("https://")) {
+        await sb.storage.from("driver-avatars").remove([drv.profile_image]);
+      }
       const { data: dTickets } = await sb.from("support_tickets").select("id").eq("driver_id", driverId);
       if (dTickets?.length) {
         const tids = dTickets.map((t)=>t.id);
-        await sb.from("support_messages").delete().in("ticket_id", tids);
-        await sb.from("support_tickets").delete().in("id", tids);
+        const { data: tMsgs } = await sb.from("support_messages").select("audio_storage_path, image_storage_path").in("ticket_id", tids);
+        const aPaths = (tMsgs || []).map((m)=>m.audio_storage_path).filter(Boolean);
+        const iPaths = (tMsgs || []).map((m)=>m.image_storage_path).filter(Boolean);
+        if (aPaths.length) await sb.storage.from("support-audio").remove(aPaths);
+        if (iPaths.length) await sb.storage.from("support-images").remove(iPaths);
       }
-      await sb.from("delivery_orders").update({
-        assigned_driver_id: null
-      }).eq("assigned_driver_id", driverId);
-      await sb.from("driver_order_events").delete().eq("driver_id", driverId);
-      await sb.from("driver_weekly_settlements").delete().eq("driver_id", driverId);
-      const { error } = await sb.from("drivers").delete().eq("id", driverId);
-      if (error) return jsonResp({
-        ok: false,
-        error: error.message
-      }, 400);
+      const { error: purgeErr } = await sb.rpc("rpc_admin_purge_driver", { p_driver_id: driverId });
+      if (purgeErr) {
+        await sb.from("delivery_orders").update({ assigned_driver_id: null }).eq("assigned_driver_id", driverId);
+        await sb.from("delivery_orders").update({ cancelled_by_driver_id: null }).eq("cancelled_by_driver_id", driverId);
+        await sb.from("restaurant_courier_fee_ledger").update({ driver_id: null }).eq("driver_id", driverId);
+        if (dTickets?.length) {
+          const tids = dTickets.map((t)=>t.id);
+          await sb.from("support_typing_states").delete().in("ticket_id", tids);
+          await sb.from("support_messages").delete().in("ticket_id", tids);
+          await sb.from("support_tickets").delete().in("id", tids);
+        }
+        await sb.from("order_return_requests").delete().eq("driver_id", driverId);
+        await sb.from("driver_change_requests").delete().eq("driver_id", driverId);
+        await sb.from("driver_order_events").delete().eq("driver_id", driverId);
+        await sb.from("driver_financial_ledger").delete().eq("driver_id", driverId);
+        await sb.from("driver_weekly_settlements").delete().eq("driver_id", driverId);
+        await sb.from("driver_locations").delete().eq("driver_id", driverId);
+        await sb.from("driver_documents").delete().eq("driver_id", driverId);
+        await sb.from("driver_registration_requests").delete().eq("driver_id", driverId);
+        await sb.from("driver_profiles").delete().eq("id", driverId);
+        const { error } = await sb.from("drivers").delete().eq("id", driverId);
+        if (error) return jsonResp({
+          ok: false,
+          error: error.message
+        }, 400);
+      }
+      if (body.delete_auth_user === true) {
+        await revokeAndBanAuthUser(sb, driverId, true, "تم حذف حساب المندوب نهائياً");
+        await sb.from("profiles").delete().eq("id", driverId);
+        await sb.auth.admin.deleteUser(driverId).catch(()=>null);
+      }
       await logAudit(sb, me, "المناديب", "حذف مندوب وجميع مستنداته نهائياً", drv?.full_name || driverId);
       return jsonResp({
         ok: true
@@ -1242,7 +1460,7 @@ Deno.serve(async (req)=>{
         verification_status: status,
         is_active: isActive,
         allow_resubmission: allowResub
-      }).eq("id", restaurantId).select("name_ar").maybeSingle();
+      }).eq("id", restaurantId).select("name_ar, owner_user_id").maybeSingle();
       if (error) return jsonResp({
         ok: false,
         error: error.message
@@ -1263,6 +1481,13 @@ Deno.serve(async (req)=>{
           verification_status: "APPROVED",
           reviewed_at: new Date().toISOString()
         }).eq("restaurant_id", restaurantId);
+      }
+      if (rest?.owner_user_id) {
+        if (body.ban_auth_user === true) {
+          await revokeAndBanAuthUser(sb, rest.owner_user_id, true, note || "تم حظر المطعم وإيقاف حساب المالك من قِبل الإدارة.");
+        } else if (status === "APPROVED" && body.unban_auth_user !== false) {
+          await revokeAndBanAuthUser(sb, rest.owner_user_id, false);
+        }
       }
       const titles = {
         APPROVED: "تم قبول وتفعيل حسابك في سِكّة!",
@@ -1377,7 +1602,7 @@ Deno.serve(async (req)=>{
     }
     if (action === "restaurant_delete") {
       const restaurantId = String(body.restaurantId || "");
-      const { data: rest } = await sb.from("restaurants").select("name_ar, logo_storage_path").eq("id", restaurantId).maybeSingle();
+      const { data: rest } = await sb.from("restaurants").select("name_ar, logo_storage_path, owner_user_id").eq("id", restaurantId).maybeSingle();
       const { data: docs } = await sb.from("restaurant_documents").select("secure_storage_path").eq("restaurant_id", restaurantId);
       const paths = [
         ...(docs || []).map((d)=>d.secure_storage_path),
@@ -1386,24 +1611,51 @@ Deno.serve(async (req)=>{
       const { data: rTickets } = await sb.from("support_tickets").select("id").eq("restaurant_id", restaurantId);
       if (rTickets?.length) {
         const rtids = rTickets.map((t)=>t.id);
-        await sb.from("support_messages").delete().in("ticket_id", rtids);
-        await sb.from("support_tickets").delete().in("id", rtids);
+        const { data: rMsgs } = await sb.from("support_messages").select("audio_storage_path, image_storage_path").in("ticket_id", rtids);
+        const aPaths = (rMsgs || []).map((m)=>m.audio_storage_path).filter(Boolean);
+        const iPaths = (rMsgs || []).map((m)=>m.image_storage_path).filter(Boolean);
+        if (aPaths.length) await sb.storage.from("support-audio").remove(aPaths);
+        if (iPaths.length) await sb.storage.from("support-images").remove(iPaths);
       }
       if (paths.length) {
         await sb.storage.from("restaurant-documents").remove(paths);
         await sb.storage.from("restaurant-storefronts").remove(paths);
       }
-      await sb.from("restaurant_documents").delete().eq("restaurant_id", restaurantId);
-      await sb.from("restaurant_notifications").delete().eq("restaurant_id", restaurantId);
-      await sb.from("registration_requests").delete().eq("restaurant_id", restaurantId);
-      await sb.from("restaurant_financial_ledger").delete().eq("restaurant_id", restaurantId);
-      await sb.from("weekly_settlements").delete().eq("restaurant_id", restaurantId);
-      await sb.from("restaurant_branches").delete().eq("restaurant_id", restaurantId);
-      const { error } = await sb.from("restaurants").delete().eq("id", restaurantId);
-      if (error) return jsonResp({
-        ok: false,
-        error: error.message
-      }, 400);
+      const { data: rOrders } = await sb.from("delivery_orders").select("id, receipt_storage_path, pickup_proof_photo_path, delivery_proof_photo_path").eq("restaurant_id", restaurantId);
+      const receiptPaths = (rOrders || []).map((o)=>o.receipt_storage_path).filter(Boolean);
+      const proofPaths = (rOrders || []).flatMap((o)=>[o.pickup_proof_photo_path, o.delivery_proof_photo_path]).filter(Boolean);
+      if (receiptPaths.length) await sb.storage.from("order-receipts").remove(receiptPaths);
+      if (proofPaths.length) await sb.storage.from("delivery-proofs").remove(proofPaths);
+
+      const { error: purgeErr } = await sb.rpc("rpc_admin_purge_restaurant", { p_restaurant_id: restaurantId });
+      if (purgeErr) {
+        for (const o of rOrders || []){
+          await purgeOrderSafe(sb, o.id);
+        }
+        if (rTickets?.length) {
+          const rtids = rTickets.map((t)=>t.id);
+          await sb.from("support_typing_states").delete().in("ticket_id", rtids);
+          await sb.from("support_messages").delete().in("ticket_id", rtids);
+          await sb.from("support_tickets").delete().in("id", rtids);
+        }
+        await sb.from("restaurant_courier_fee_ledger").delete().eq("restaurant_id", restaurantId);
+        await sb.from("restaurant_documents").delete().eq("restaurant_id", restaurantId);
+        await sb.from("restaurant_notifications").delete().eq("restaurant_id", restaurantId);
+        await sb.from("registration_requests").delete().eq("restaurant_id", restaurantId);
+        await sb.from("restaurant_financial_ledger").delete().eq("restaurant_id", restaurantId);
+        await sb.from("weekly_settlements").delete().eq("restaurant_id", restaurantId);
+        await sb.from("restaurant_branches").delete().eq("restaurant_id", restaurantId);
+        const { error } = await sb.from("restaurants").delete().eq("id", restaurantId);
+        if (error) return jsonResp({
+          ok: false,
+          error: error.message
+        }, 400);
+      }
+      if (body.delete_auth_user === true && rest?.owner_user_id) {
+        await revokeAndBanAuthUser(sb, rest.owner_user_id, true, "تم حذف حساب المطعم نهائياً");
+        await sb.from("profiles").delete().eq("id", rest.owner_user_id);
+        await sb.auth.admin.deleteUser(rest.owner_user_id).catch(()=>null);
+      }
       await logAudit(sb, me, "الشركاء", "حذف شريك وجميع فروعه ومستنداته", rest?.name_ar || restaurantId);
       return jsonResp({
         ok: true
@@ -1617,29 +1869,12 @@ Deno.serve(async (req)=>{
     }
     if (action === "order_delete") {
       const orderId = String(body.orderId || "");
-      const { data: ord } = await sb.from("delivery_orders").select("receipt_storage_path, pickup_proof_photo_path, delivery_proof_photo_path, order_reference_number").eq("id", orderId).maybeSingle();
-      if (ord?.receipt_storage_path) await sb.storage.from("order-receipts").remove([
-        ord.receipt_storage_path
-      ]);
-      const proofPaths = [
-        ord?.pickup_proof_photo_path,
-        ord?.delivery_proof_photo_path
-      ].filter(Boolean);
-      if (proofPaths.length) await sb.storage.from("delivery-proofs").remove(proofPaths);
-      await sb.from("order_return_requests").delete().eq("order_id", orderId);
-      await sb.from("delivery_order_items").delete().eq("order_id", orderId);
-      await sb.from("order_receipts").delete().eq("order_id", orderId);
-      await sb.from("order_protected_contacts").delete().eq("order_id", orderId);
-      await sb.from("delivery_verification_codes").delete().eq("order_id", orderId);
-      await sb.from("driver_order_events").delete().eq("order_id", orderId);
-      await sb.from("order_status_history").delete().eq("order_id", orderId);
-      await sb.from("restaurant_financial_ledger").delete().eq("order_id", orderId);
-      const { error } = await sb.from("delivery_orders").delete().eq("id", orderId);
-      if (error) return jsonResp({
+      const res = await purgeOrderSafe(sb, orderId);
+      if (!res.ok) return jsonResp({
         ok: false,
-        error: error.message
+        error: res.error
       }, 400);
-      await logAudit(sb, me, "الطلبات", "حذف طلب نهائياً", ord?.order_reference_number || orderId);
+      await logAudit(sb, me, "الطلبات", "حذف طلب نهائياً", res.ord?.order_reference_number || orderId);
       return jsonResp({
         ok: true
       });
@@ -1732,6 +1967,37 @@ Deno.serve(async (req)=>{
       return jsonResp({
         ok: true
       });
+    }
+    if (action === "courier_fee_update") {
+      const feeId = String(body.feeId || "");
+      const feeStatus = String(body.fee_status || "").toUpperCase();
+      if (!feeId || !["DUE", "SETTLED", "WAIVED"].includes(feeStatus)) {
+        return jsonResp({ ok: false, error: "INVALID_COURIER_FEE_UPDATE" }, 400);
+      }
+      const patch = {
+        fee_status: feeStatus,
+        settled_at: feeStatus === "SETTLED" ? new Date().toISOString() : null
+      };
+      if (body.note_ar !== undefined) patch.note_ar = String(body.note_ar || "").trim() || null;
+      const { error } = await sb.from("restaurant_courier_fee_ledger").update(patch).eq("id", feeId);
+      if (error) return jsonResp({ ok: false, error: error.message }, 400);
+      await logAudit(sb, me, "عمولة المندوب", `تحديث قيد عمولة مندوب (${feeStatus})`, feeId);
+      return jsonResp({ ok: true });
+    }
+    if (action === "courier_fee_settle_restaurant") {
+      const restaurantId = String(body.restaurantId || "");
+      if (!restaurantId) return jsonResp({ ok: false, error: "MISSING_RESTAURANT_ID" }, 400);
+      const nowIso = new Date().toISOString();
+      const { data: updatedRows, error } = await sb.from("restaurant_courier_fee_ledger").update({
+        fee_status: "SETTLED",
+        settled_at: nowIso,
+        note_ar: String(body.note_ar || "تمت تصفية مستحقات المناديب للمطعم").trim()
+      }).eq("restaurant_id", restaurantId).eq("fee_status", "DUE").select("id, fee_amount_egp");
+      if (error) return jsonResp({ ok: false, error: error.message }, 400);
+      const settledCount = (updatedRows || []).length;
+      const settledSum = (updatedRows || []).reduce((acc, r)=>acc + Number(r.fee_amount_egp || 0), 0);
+      await logAudit(sb, me, "عمولة المندوب", `تصفية مستحقات المناديب (${settledCount} أوردر / ${settledSum} ج.م)`, restaurantId);
+      return jsonResp({ ok: true, settledCount, settledSum });
     }
     if (action === "settlement_update") {
       const table = body.kind === "driver" ? "driver_weekly_settlements" : "weekly_settlements";
@@ -1956,6 +2222,9 @@ Deno.serve(async (req)=>{
         if (ps.min_delivery_fee !== undefined) psPatch.min_delivery_fee = Math.max(50, Number(ps.min_delivery_fee));
         if (ps.base_distance_km !== undefined) psPatch.base_distance_km = Math.max(0, Number(ps.base_distance_km));
         if (ps.price_per_extra_km !== undefined) psPatch.price_per_extra_km = Math.max(0, Number(ps.price_per_extra_km));
+        if (ps.restaurant_courier_fee_egp !== undefined) {
+          psPatch.restaurant_courier_fee_egp = Math.max(0, Number(ps.restaurant_courier_fee_egp || 0));
+        }
         if (ps.restaurant_commission_percent !== undefined) {
           psPatch.restaurant_commission_percent = ps.restaurant_commission_percent === "" || ps.restaurant_commission_percent === null ? null : Number(ps.restaurant_commission_percent);
         }
@@ -1971,10 +2240,18 @@ Deno.serve(async (req)=>{
         }
         if (Object.keys(psPatch).length) {
           const { error } = await sb.from("platform_settings").update(psPatch).eq("id", 1);
-          if (error) return jsonResp({
-            ok: false,
-            error: error.message
-          }, 400);
+          if (error && psPatch.restaurant_courier_fee_egp !== undefined && String(error.message || "").includes("restaurant_courier_fee_egp")) {
+            delete psPatch.restaurant_courier_fee_egp;
+            if (Object.keys(psPatch).length) {
+              const { error: err2 } = await sb.from("platform_settings").update(psPatch).eq("id", 1);
+              if (err2) return jsonResp({ ok: false, error: err2.message }, 400);
+            }
+          } else if (error) {
+            return jsonResp({
+              ok: false,
+              error: error.message
+            }, 400);
+          }
         }
       }
       await logAudit(sb, me, "التطبيقات والموقع", String(body.auditNote || "تحديث إعدادات التشغيل"), "النظام");
@@ -2190,13 +2467,79 @@ Deno.serve(async (req)=>{
         mimeType
       });
     }
+    if (action === "support_get_or_create_ticket") {
+      const pType = String(body.participantType || "").toLowerCase() === "restaurant" ? "restaurant" : "driver";
+      const pId = String(body.participantId || "");
+      if (!pId) return jsonResp({ ok: false, error: "MISSING_PARTICIPANT_ID" }, 400);
+      const col = pType === "restaurant" ? "restaurant_id" : "driver_id";
+      const { data: existing } = await sb.from("support_tickets").select("*").eq(col, pId).order("updated_at", { ascending: false }).limit(1).maybeSingle();
+      let ticketRow = existing || null;
+      const nowIso = new Date().toISOString();
+      if (ticketRow) {
+        if (ticketRow.status !== "open") {
+          const { data: reopened } = await sb.from("support_tickets").update({ status: "open", updated_at: nowIso }).eq("id", ticketRow.id).select("*").maybeSingle();
+          if (reopened) ticketRow = reopened;
+        }
+      } else {
+        const subjectDefault = pType === "restaurant" ? "محادثة دعم مع المطعم" : "محادثة دعم مع المندوب";
+        const insRow = pType === "restaurant"
+          ? { participant_type: "restaurant", restaurant_id: pId, driver_id: null, subject: String(body.subject || subjectDefault), status: "open" }
+          : { participant_type: "driver", driver_id: pId, restaurant_id: null, subject: String(body.subject || subjectDefault), status: "open" };
+        const { data: created, error: insErr } = await sb.from("support_tickets").insert(insRow).select("*").single();
+        if (insErr || !created) {
+          return jsonResp({ ok: false, error: insErr?.message || "TICKET_CREATE_FAILED" }, 400);
+        }
+        ticketRow = created;
+        await logAudit(sb, me, "الدعم الفني", pType === "restaurant" ? "بدء تذكرة دعم جديدة لمطعم" : "بدء تذكرة دعم جديدة لمندوب", pId);
+      }
+      let participantName = pType === "restaurant" ? "مطعم" : "مندوب";
+      let participantPhone = "";
+      if (pType === "restaurant") {
+        const { data: rInfo } = await sb.from("restaurants").select("name_ar, contact_phone").eq("id", pId).maybeSingle();
+        if (rInfo) {
+          participantName = rInfo.name_ar || participantName;
+          participantPhone = rInfo.contact_phone || "";
+        }
+      } else {
+        const { data: dInfo } = await sb.from("drivers").select("full_name, phone").eq("id", pId).maybeSingle();
+        if (dInfo) {
+          participantName = dInfo.full_name || participantName;
+          participantPhone = dInfo.phone || "";
+        }
+      }
+      return jsonResp({
+        ok: true,
+        ticket: {
+          ...ticketRow,
+          participant_type: pType,
+          participant_name: participantName,
+          participant_phone: participantPhone,
+          restaurant_name: pType === "restaurant" ? participantName : "",
+          driver_name: pType === "driver" ? participantName : "",
+          messages: [],
+          unread_count: 0
+        }
+      });
+    }
+    if (action === "support_image_upload_url") {
+      const ticketId = String(body.ticketId || "").replace(/[^a-zA-Z0-9-]/g, "");
+      if (!ticketId) return jsonResp({ ok: false, error: "MISSING_TICKET_ID" }, 400);
+      const mimeType = String(body.mimeType || "image/jpeg").toLowerCase().split(";")[0].trim();
+      const extMap = { "image/jpeg": "jpg", "image/jpg": "jpg", "image/png": "png", "image/webp": "webp" };
+      const ext = extMap[mimeType] || "jpg";
+      const path = `admin/${ticketId}/${Date.now()}.${ext}`;
+      const { data, error } = await sb.storage.from("support-images").createSignedUploadUrl(path);
+      if (error || !data) return jsonResp({ ok: false, error: error?.message || "IMAGE_UPLOAD_URL_FAILED" }, 400);
+      return jsonResp({ ok: true, path, signedUrl: data.signedUrl, token: data.token, mimeType });
+    }
     if (action === "support_reply") {
       const ticketId = String(body.ticketId || "");
-      const msgType = String(body.message_type || (body.audio_storage_path ? "audio" : "text")).toLowerCase();
+      const msgType = String(body.message_type || (body.image_storage_path ? "image" : (body.audio_storage_path ? "audio" : "text"))).toLowerCase();
       const audioPath = body.audio_storage_path ? normalizeBucketPath("support-audio", String(body.audio_storage_path)) : "";
+      const imagePath = body.image_storage_path ? normalizeBucketPath("support-images", String(body.image_storage_path)) : "";
       const rawText = String(body.message_text || "").trim();
-      const text = rawText || (msgType === "audio" ? "رسالة صوتية" : "");
-      if (!ticketId || (msgType !== "audio" && !text) || (msgType === "audio" && !audioPath)) {
+      const text = rawText || (msgType === "audio" ? "رسالة صوتية" : (msgType === "image" ? "صورة مرفقة" : ""));
+      if (!ticketId || (msgType === "text" && !text) || (msgType === "audio" && !audioPath) || (msgType === "image" && !imagePath)) {
         return jsonResp({
           ok: false,
           error: "EMPTY_MESSAGE"
@@ -2207,8 +2550,9 @@ Deno.serve(async (req)=>{
         sender_id: null,
         sender_role: "support",
         message_text: text,
-        message_type: msgType === "audio" ? "audio" : "text",
+        message_type: ["audio", "image"].includes(msgType) ? msgType : "text",
         audio_storage_path: msgType === "audio" ? audioPath : null,
+        image_storage_path: msgType === "image" ? imagePath : null,
         audio_duration_sec: msgType === "audio" && body.audio_duration_sec !== undefined ? Math.max(0, Number(body.audio_duration_sec) || 0) : null,
         audio_mime_type: msgType === "audio" ? String(body.audio_mime_type || "audio/webm").split(";")[0].trim() : null,
         is_read: false
@@ -2218,7 +2562,7 @@ Deno.serve(async (req)=>{
         ok: false,
         error: error.message
       }, 400);
-      // Stop admin typing indicator immediately on send
+      // إيقاف مؤشر الكتابة لدى المشرف فور الإرسال
       await sb.from("support_typing_states").upsert({
         ticket_id: ticketId,
         actor_role: "support",
@@ -2236,21 +2580,26 @@ Deno.serve(async (req)=>{
         await sb.from("restaurant_notifications").insert({
           restaurant_id: tRow.restaurant_id,
           notification_type: "ADMIN_NOTICE",
-          title_ar: msgType === "audio" ? "رسالة صوتية من دعم سِكّة" : "رد جديد من دعم سِكّة",
-          body_ar: msgType === "audio" ? "استمع للرسالة الصوتية من داخل شاشة الدعم الفني." : text.slice(0, 220),
+          title_ar: msgType === "audio" ? "رسالة صوتية من دعم سِكّة" : (msgType === "image" ? "صورة جديدة من دعم سِكّة" : "رد جديد من دعم سِكّة"),
+          body_ar: msgType === "audio" ? "استمع للرسالة الصوتية من داخل شاشة الدعم الفني." : (msgType === "image" ? (rawText || "أرسل الدعم صورة توضيحية داخل المحادثة.") : text.slice(0, 220)),
           related_entity_type: "SUPPORT",
           related_entity_id: ticketId
         });
       }
       let audioSignedUrl = "";
+      let imageSignedUrl = "";
       if (audioPath) {
         const sMap = await batchSignUrls(sb, "support-audio", [audioPath]);
         audioSignedUrl = sMap.get(audioPath) || "";
       }
-      await logAudit(sb, me, "الدعم الفني", msgType === "audio" ? (tRow?.restaurant_id ? "إرسال رسالة صوتية لمطعم" : "إرسال رسالة صوتية لمندوب") : (tRow?.restaurant_id ? "رد على تذكرة مطعم" : "رد على تذكرة مندوب"), ticketId);
+      if (imagePath) {
+        const iMap = await batchSignUrls(sb, "support-images", [imagePath]);
+        imageSignedUrl = iMap.get(imagePath) || "";
+      }
+      await logAudit(sb, me, "الدعم الفني", msgType === "audio" ? (tRow?.restaurant_id ? "إرسال رسالة صوتية لمطعم" : "إرسال رسالة صوتية لمندوب") : (msgType === "image" ? "إرسال صورة في الدعم الفني" : (tRow?.restaurant_id ? "رد على تذكرة مطعم" : "رد على تذكرة مندوب")), ticketId);
       return jsonResp({
         ok: true,
-        message: insertedMsg ? { ...insertedMsg, audio_signed_url: audioSignedUrl } : null
+        message: insertedMsg ? { ...insertedMsg, audio_signed_url: audioSignedUrl, image_signed_url: imageSignedUrl } : null
       });
     }
     if (action === "support_status") {
@@ -2267,9 +2616,11 @@ Deno.serve(async (req)=>{
     }
     if (action === "support_delete") {
       const tid = String(body.ticketId || "");
-      const { data: audioMsgs } = await sb.from("support_messages").select("audio_storage_path").eq("ticket_id", tid);
-      const aPaths = (audioMsgs || []).map((m)=>m.audio_storage_path).filter(Boolean);
+      const { data: mediaMsgs } = await sb.from("support_messages").select("audio_storage_path, image_storage_path").eq("ticket_id", tid);
+      const aPaths = (mediaMsgs || []).map((m)=>m.audio_storage_path).filter(Boolean);
+      const iPaths = (mediaMsgs || []).map((m)=>m.image_storage_path).filter(Boolean);
       if (aPaths.length) await sb.storage.from("support-audio").remove(aPaths);
+      if (iPaths.length) await sb.storage.from("support-images").remove(iPaths);
       await sb.from("support_typing_states").delete().eq("ticket_id", tid);
       await sb.from("support_messages").delete().eq("ticket_id", tid);
       const { error } = await sb.from("support_tickets").delete().eq("id", tid);
@@ -2379,16 +2730,16 @@ Deno.serve(async (req)=>{
       }, 403);
       const userId = String(body.userId || "");
       const ban = Boolean(body.ban);
-      const { error } = await sb.auth.admin.updateUserById(userId, {
-        ban_duration: ban ? "87600h" : "none"
-      });
-      if (error) return jsonResp({
+      const reasonAr = String(body.reason || body.note || "").trim();
+      const banRes = await revokeAndBanAuthUser(sb, userId, ban, reasonAr);
+      if (!banRes.ok) return jsonResp({
         ok: false,
-        error: error.message
+        error: banRes.error
       }, 400);
-      await logAudit(sb, me, "حسابات التطبيقات", ban ? "حظر حساب مستخدم" : "فك حظر حساب", userId);
+      await logAudit(sb, me, "حسابات التطبيقات", ban ? "حظر حساب مستخدم وسحب جلساته فوراً" : "فك حظر حساب", userId, reasonAr);
       return jsonResp({
-        ok: true
+        ok: true,
+        is_banned: ban
       });
     }
     if (action === "auth_user_delete") {
@@ -2397,44 +2748,90 @@ Deno.serve(async (req)=>{
         error: "OWNER_ONLY"
       }, 403);
       const userId = String(body.userId || "");
-      // Clean driver docs/rows if driver
+      if (!userId) return jsonResp({ ok: false, error: "MISSING_USER_ID" }, 400);
+      // حذف جميع المرفقات والملفات الخاصة بالمندوب والمطعم والمحادثات قبل حذف السجلات
       const { data: dDocs } = await sb.from("driver_documents").select("storage_path").eq("driver_id", userId);
       if (dDocs?.length) await sb.storage.from("driver-documents").remove(dDocs.map((d)=>d.storage_path).filter(Boolean));
-      await sb.from("driver_documents").delete().eq("driver_id", userId);
-      await sb.from("driver_locations").delete().eq("driver_id", userId);
-      await sb.from("driver_registration_requests").delete().eq("driver_id", userId);
-      const { data: dTix } = await sb.from("support_tickets").select("id").eq("driver_id", userId);
-      if (dTix?.length) {
-        const tids = dTix.map((t)=>t.id);
-        await sb.from("support_messages").delete().in("ticket_id", tids);
-        await sb.from("support_tickets").delete().in("id", tids);
+      const { data: drvRow } = await sb.from("drivers").select("profile_image").eq("id", userId).maybeSingle();
+      if (drvRow?.profile_image && !String(drvRow.profile_image).startsWith("https://")) {
+        await sb.storage.from("driver-avatars").remove([drvRow.profile_image]);
       }
-      await sb.from("delivery_orders").update({
-        assigned_driver_id: null
-      }).eq("assigned_driver_id", userId);
-      await sb.from("driver_order_events").delete().eq("driver_id", userId);
-      await sb.from("drivers").delete().eq("id", userId);
-      // Clean restaurant rows if owner
-      const { data: ownedRests } = await sb.from("restaurants").select("id").eq("owner_user_id", userId);
-      for (const r of ownedRests || []){
-        const { data: rDocs } = await sb.from("restaurant_documents").select("secure_storage_path").eq("restaurant_id", r.id);
-        const rPaths = (rDocs || []).map((d)=>d.secure_storage_path).filter(Boolean);
+      const { data: dTix } = await sb.from("support_tickets").select("id").eq("driver_id", userId);
+      const { data: ownedRests } = await sb.from("restaurants").select("id, logo_storage_path").eq("owner_user_id", userId);
+      const restIds = (ownedRests || []).map((r)=>r.id);
+      let rTix = [];
+      if (restIds.length) {
+        const { data: foundRTix } = await sb.from("support_tickets").select("id").in("restaurant_id", restIds);
+        rTix = foundRTix || [];
+        const { data: rDocs } = await sb.from("restaurant_documents").select("secure_storage_path").in("restaurant_id", restIds);
+        const rPaths = [...(rDocs || []).map((d)=>d.secure_storage_path), ...(ownedRests || []).map((r)=>r.logo_storage_path)].filter(Boolean);
         if (rPaths.length) {
           await sb.storage.from("restaurant-documents").remove(rPaths);
           await sb.storage.from("restaurant-storefronts").remove(rPaths);
         }
-        await sb.from("restaurant_documents").delete().eq("restaurant_id", r.id);
-        await sb.from("restaurant_notifications").delete().eq("restaurant_id", r.id);
-        await sb.from("registration_requests").delete().eq("restaurant_id", r.id);
-        await sb.from("restaurant_branches").delete().eq("restaurant_id", r.id);
-        await sb.from("restaurants").delete().eq("id", r.id);
+        const { data: rOrders } = await sb.from("delivery_orders").select("id, receipt_storage_path, pickup_proof_photo_path, delivery_proof_photo_path").in("restaurant_id", restIds);
+        const recPaths = (rOrders || []).map((o)=>o.receipt_storage_path).filter(Boolean);
+        const prfPaths = (rOrders || []).flatMap((o)=>[o.pickup_proof_photo_path, o.delivery_proof_photo_path]).filter(Boolean);
+        if (recPaths.length) await sb.storage.from("order-receipts").remove(recPaths);
+        if (prfPaths.length) await sb.storage.from("delivery-proofs").remove(prfPaths);
       }
-      await sb.from("profiles").delete().eq("id", userId);
+      const allTixIds = [...(dTix || []), ...rTix].map((t)=>t.id);
+      if (allTixIds.length) {
+        const { data: mRows } = await sb.from("support_messages").select("audio_storage_path, image_storage_path").in("ticket_id", allTixIds);
+        const aPaths = (mRows || []).map((m)=>m.audio_storage_path).filter(Boolean);
+        const iPaths = (mRows || []).map((m)=>m.image_storage_path).filter(Boolean);
+        if (aPaths.length) await sb.storage.from("support-audio").remove(aPaths);
+        if (iPaths.length) await sb.storage.from("support-images").remove(iPaths);
+      }
+
+      const { error: purgeErr } = await sb.rpc("rpc_admin_purge_user_data", { p_user_id: userId });
+      if (purgeErr) {
+        await sb.from("delivery_orders").update({ assigned_driver_id: null }).eq("assigned_driver_id", userId);
+        await sb.from("delivery_orders").update({ cancelled_by_driver_id: null }).eq("cancelled_by_driver_id", userId);
+        await sb.from("restaurant_courier_fee_ledger").update({ driver_id: null }).eq("driver_id", userId);
+        if (allTixIds.length) {
+          await sb.from("support_typing_states").delete().in("ticket_id", allTixIds);
+          await sb.from("support_messages").delete().in("ticket_id", allTixIds);
+          await sb.from("support_tickets").delete().in("id", allTixIds);
+        }
+        await sb.from("order_return_requests").delete().eq("driver_id", userId);
+        await sb.from("driver_change_requests").delete().eq("driver_id", userId);
+        await sb.from("driver_order_events").delete().eq("driver_id", userId);
+        await sb.from("driver_financial_ledger").delete().eq("driver_id", userId);
+        await sb.from("driver_weekly_settlements").delete().eq("driver_id", userId);
+        await sb.from("driver_documents").delete().eq("driver_id", userId);
+        await sb.from("driver_locations").delete().eq("driver_id", userId);
+        await sb.from("driver_registration_requests").delete().eq("driver_id", userId);
+        await sb.from("driver_profiles").delete().eq("id", userId);
+        await sb.from("drivers").delete().eq("id", userId);
+        for (const r of ownedRests || []){
+          const { data: ro } = await sb.from("delivery_orders").select("id").eq("restaurant_id", r.id);
+          for (const o of ro || []){
+            await purgeOrderSafe(sb, o.id);
+          }
+          await sb.from("restaurant_courier_fee_ledger").delete().eq("restaurant_id", r.id);
+          await sb.from("restaurant_documents").delete().eq("restaurant_id", r.id);
+          await sb.from("restaurant_notifications").delete().eq("restaurant_id", r.id);
+          await sb.from("registration_requests").delete().eq("restaurant_id", r.id);
+          await sb.from("restaurant_financial_ledger").delete().eq("restaurant_id", r.id);
+          await sb.from("weekly_settlements").delete().eq("restaurant_id", r.id);
+          await sb.from("restaurant_branches").delete().eq("restaurant_id", r.id);
+          await sb.from("restaurants").delete().eq("id", r.id);
+        }
+        await sb.from("order_status_history").update({ changed_by: null }).eq("changed_by", userId);
+        await sb.from("registration_admin_internal_notes").update({ author_admin_id: null }).eq("author_admin_id", userId);
+        await sb.from("support_messages").delete().eq("sender_id", userId);
+        await sb.from("device_push_tokens").delete().eq("user_id", userId);
+        await sb.from("notification_preferences").delete().eq("user_id", userId);
+        await sb.from("profiles").delete().eq("id", userId);
+      }
       const { error } = await sb.auth.admin.deleteUser(userId);
-      if (error) return jsonResp({
-        ok: false,
-        error: error.message
-      }, 400);
+      if (error && !String(error.message || "").toLowerCase().includes("not found")) {
+        return jsonResp({
+          ok: false,
+          error: error.message
+        }, 400);
+      }
       await logAudit(sb, me, "حسابات التطبيقات", "حذف حساب مستخدم بالكامل من النظام", userId);
       return jsonResp({
         ok: true
