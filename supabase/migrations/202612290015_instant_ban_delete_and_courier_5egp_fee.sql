@@ -26,8 +26,14 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
+DECLARE
+    v_req_role text := coalesce(
+        nullif(pg_catalog.current_setting('request.jwt.claim.role', true), ''),
+        nullif(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'role',
+        current_user
+    );
 BEGIN
-    IF current_user IN ('authenticated', 'anon') THEN
+    IF v_req_role IN ('authenticated', 'anon') THEN
         IF NEW.account_type IS DISTINCT FROM OLD.account_type THEN
             RAISE EXCEPTION 'account_type cannot be modified by the user';
         END IF;
@@ -61,7 +67,8 @@ BEGIN
             'registration_requests',
             'driver_registration_requests'
         ] LOOP
-            IF NOT EXISTS (
+            IF to_regclass('public.' || v_tbl) IS NOT NULL
+               AND NOT EXISTS (
                 SELECT 1
                 FROM pg_publication_tables
                 WHERE pubname = 'supabase_realtime'
@@ -562,8 +569,14 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
+DECLARE
+    v_req_role text := coalesce(
+        nullif(pg_catalog.current_setting('request.jwt.claim.role', true), ''),
+        nullif(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'role',
+        current_user
+    );
 BEGIN
-    IF current_user IN ('authenticated', 'anon') THEN
+    IF v_req_role IN ('authenticated', 'anon') THEN
         IF TG_OP = 'DELETE' THEN
             RAISE EXCEPTION 'Financial ledger records cannot be deleted';
         END IF;
@@ -596,8 +609,14 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
+DECLARE
+    v_req_role text := coalesce(
+        nullif(pg_catalog.current_setting('request.jwt.claim.role', true), ''),
+        nullif(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'role',
+        current_user
+    );
 BEGIN
-    IF current_user IN ('authenticated', 'anon') THEN
+    IF v_req_role IN ('authenticated', 'anon') THEN
         IF TG_OP = 'DELETE' THEN
             RAISE EXCEPTION 'Driver financial ledger records cannot be deleted';
         END IF;
@@ -628,8 +647,14 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
+DECLARE
+    v_req_role text := coalesce(
+        nullif(pg_catalog.current_setting('request.jwt.claim.role', true), ''),
+        nullif(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'role',
+        current_user
+    );
 BEGIN
-    IF current_user IN ('service_role', 'postgres') THEN
+    IF v_req_role IN ('service_role', 'postgres') THEN
         RETURN OLD;
     END IF;
     IF EXISTS (SELECT 1 FROM public.delivery_orders o WHERE o.branch_id = OLD.id) THEN
@@ -1076,20 +1101,48 @@ BEGIN
         RETURN;
     END IF;
 
-    DELETE FROM public.restaurant_courier_fee_ledger WHERE order_id = p_order_id;
-    DELETE FROM public.settlement_items WHERE order_id = p_order_id;
-    DELETE FROM public.driver_settlement_items WHERE order_id = p_order_id;
-    DELETE FROM public.restaurant_financial_ledger WHERE order_id = p_order_id;
-    DELETE FROM public.driver_financial_ledger WHERE order_id = p_order_id;
-    DELETE FROM public.order_return_requests WHERE order_id = p_order_id;
-    DELETE FROM public.delivery_order_items WHERE order_id = p_order_id;
-    DELETE FROM public.order_receipts WHERE order_id = p_order_id;
-    DELETE FROM public.order_protected_contacts WHERE order_id = p_order_id;
-    DELETE FROM public.delivery_verification_codes WHERE order_id = p_order_id;
-    DELETE FROM public.driver_order_events WHERE order_id = p_order_id;
-    DELETE FROM public.order_status_history WHERE order_id = p_order_id;
-    DELETE FROM public.delivery_locations WHERE order_id = p_order_id;
-    DELETE FROM public.restaurant_notifications WHERE order_id = p_order_id;
+    IF to_regclass('public.restaurant_courier_fee_ledger') IS NOT NULL THEN
+        DELETE FROM public.restaurant_courier_fee_ledger WHERE order_id = p_order_id;
+    END IF;
+    IF to_regclass('public.settlement_items') IS NOT NULL THEN
+        DELETE FROM public.settlement_items WHERE order_id = p_order_id;
+    END IF;
+    IF to_regclass('public.driver_settlement_items') IS NOT NULL THEN
+        DELETE FROM public.driver_settlement_items WHERE order_id = p_order_id;
+    END IF;
+    IF to_regclass('public.restaurant_financial_ledger') IS NOT NULL THEN
+        DELETE FROM public.restaurant_financial_ledger WHERE order_id = p_order_id;
+    END IF;
+    IF to_regclass('public.driver_financial_ledger') IS NOT NULL THEN
+        EXECUTE 'DELETE FROM public.driver_financial_ledger WHERE order_id = $1' USING p_order_id;
+    END IF;
+    IF to_regclass('public.order_return_requests') IS NOT NULL THEN
+        DELETE FROM public.order_return_requests WHERE order_id = p_order_id;
+    END IF;
+    IF to_regclass('public.delivery_order_items') IS NOT NULL THEN
+        DELETE FROM public.delivery_order_items WHERE order_id = p_order_id;
+    END IF;
+    IF to_regclass('public.order_receipts') IS NOT NULL THEN
+        DELETE FROM public.order_receipts WHERE order_id = p_order_id;
+    END IF;
+    IF to_regclass('public.order_protected_contacts') IS NOT NULL THEN
+        DELETE FROM public.order_protected_contacts WHERE order_id = p_order_id;
+    END IF;
+    IF to_regclass('public.delivery_verification_codes') IS NOT NULL THEN
+        DELETE FROM public.delivery_verification_codes WHERE order_id = p_order_id;
+    END IF;
+    IF to_regclass('public.driver_order_events') IS NOT NULL THEN
+        DELETE FROM public.driver_order_events WHERE order_id = p_order_id;
+    END IF;
+    IF to_regclass('public.order_status_history') IS NOT NULL THEN
+        DELETE FROM public.order_status_history WHERE order_id = p_order_id;
+    END IF;
+    IF to_regclass('public.delivery_locations') IS NOT NULL THEN
+        DELETE FROM public.delivery_locations WHERE order_id = p_order_id;
+    END IF;
+    IF to_regclass('public.restaurant_notifications') IS NOT NULL THEN
+        DELETE FROM public.restaurant_notifications WHERE order_id = p_order_id;
+    END IF;
     DELETE FROM public.delivery_orders WHERE id = p_order_id;
 END;
 $$;
@@ -1125,14 +1178,22 @@ BEGIN
     WHERE ticket_id IN (SELECT id FROM public.support_tickets WHERE restaurant_id = p_restaurant_id);
     DELETE FROM public.support_tickets WHERE restaurant_id = p_restaurant_id;
 
-    DELETE FROM public.restaurant_courier_fee_ledger WHERE restaurant_id = p_restaurant_id;
-    DELETE FROM public.settlement_items
-    WHERE settlement_batch_id IN (SELECT id FROM public.weekly_settlements WHERE restaurant_id = p_restaurant_id)
-       OR financial_ledger_id IN (SELECT id FROM public.restaurant_financial_ledger WHERE restaurant_id = p_restaurant_id);
+    IF to_regclass('public.restaurant_courier_fee_ledger') IS NOT NULL THEN
+        DELETE FROM public.restaurant_courier_fee_ledger WHERE restaurant_id = p_restaurant_id;
+    END IF;
+    IF to_regclass('public.settlement_items') IS NOT NULL THEN
+        DELETE FROM public.settlement_items
+        WHERE settlement_batch_id IN (SELECT id FROM public.weekly_settlements WHERE restaurant_id = p_restaurant_id)
+           OR financial_ledger_id IN (SELECT id FROM public.restaurant_financial_ledger WHERE restaurant_id = p_restaurant_id);
+    END IF;
     DELETE FROM public.restaurant_financial_ledger WHERE restaurant_id = p_restaurant_id;
     DELETE FROM public.weekly_settlements WHERE restaurant_id = p_restaurant_id;
-    DELETE FROM public.device_push_tokens WHERE restaurant_id = p_restaurant_id;
-    DELETE FROM public.notification_preferences WHERE restaurant_id = p_restaurant_id;
+    IF to_regclass('public.device_push_tokens') IS NOT NULL THEN
+        EXECUTE 'DELETE FROM public.device_push_tokens WHERE restaurant_id = $1' USING p_restaurant_id;
+    END IF;
+    IF to_regclass('public.notification_preferences') IS NOT NULL THEN
+        EXECUTE 'DELETE FROM public.notification_preferences WHERE restaurant_id = $1' USING p_restaurant_id;
+    END IF;
     DELETE FROM public.restaurant_notifications WHERE restaurant_id = p_restaurant_id;
     DELETE FROM public.order_return_requests WHERE restaurant_id = p_restaurant_id;
     DELETE FROM public.restaurant_documents WHERE restaurant_id = p_restaurant_id;
@@ -1172,9 +1233,11 @@ BEGIN
     SET cancelled_by_driver_id = NULL
     WHERE cancelled_by_driver_id = p_driver_id;
 
-    UPDATE public.restaurant_courier_fee_ledger
-    SET driver_id = NULL
-    WHERE driver_id = p_driver_id;
+    IF to_regclass('public.restaurant_courier_fee_ledger') IS NOT NULL THEN
+        UPDATE public.restaurant_courier_fee_ledger
+        SET driver_id = NULL
+        WHERE driver_id = p_driver_id;
+    END IF;
 
     DELETE FROM public.support_typing_states
     WHERE ticket_id IN (SELECT id FROM public.support_tickets WHERE driver_id = p_driver_id);
@@ -1185,14 +1248,20 @@ BEGIN
     DELETE FROM public.order_return_requests WHERE driver_id = p_driver_id;
     DELETE FROM public.driver_change_requests WHERE driver_id = p_driver_id;
     DELETE FROM public.driver_order_events WHERE driver_id = p_driver_id;
-    DELETE FROM public.driver_financial_ledger WHERE driver_id = p_driver_id;
-    DELETE FROM public.driver_settlement_items
-    WHERE settlement_id IN (SELECT id FROM public.driver_weekly_settlements WHERE driver_id = p_driver_id);
+    IF to_regclass('public.driver_financial_ledger') IS NOT NULL THEN
+        EXECUTE 'DELETE FROM public.driver_financial_ledger WHERE driver_id = $1' USING p_driver_id;
+    END IF;
+    IF to_regclass('public.driver_settlement_items') IS NOT NULL THEN
+        DELETE FROM public.driver_settlement_items
+        WHERE settlement_id IN (SELECT id FROM public.driver_weekly_settlements WHERE driver_id = p_driver_id);
+    END IF;
     DELETE FROM public.driver_weekly_settlements WHERE driver_id = p_driver_id;
     DELETE FROM public.driver_locations WHERE driver_id = p_driver_id;
     DELETE FROM public.driver_documents WHERE driver_id = p_driver_id;
     DELETE FROM public.driver_registration_requests WHERE driver_id = p_driver_id;
-    DELETE FROM public.driver_profiles WHERE id = p_driver_id;
+    IF to_regclass('public.driver_profiles') IS NOT NULL THEN
+        EXECUTE 'DELETE FROM public.driver_profiles WHERE id = $1' USING p_driver_id;
+    END IF;
     DELETE FROM public.drivers WHERE id = p_driver_id;
 END;
 $$;
@@ -1235,9 +1304,15 @@ BEGIN
     WHERE author_admin_id = p_user_id;
 
     DELETE FROM public.support_messages WHERE sender_id = p_user_id;
-    DELETE FROM public.device_push_tokens WHERE user_id = p_user_id;
-    DELETE FROM public.notification_preferences WHERE user_id = p_user_id;
-    DELETE FROM public.driver_profiles WHERE id = p_user_id;
+    IF to_regclass('public.device_push_tokens') IS NOT NULL THEN
+        EXECUTE 'DELETE FROM public.device_push_tokens WHERE user_id = $1' USING p_user_id;
+    END IF;
+    IF to_regclass('public.notification_preferences') IS NOT NULL THEN
+        EXECUTE 'DELETE FROM public.notification_preferences WHERE user_id = $1' USING p_user_id;
+    END IF;
+    IF to_regclass('public.driver_profiles') IS NOT NULL THEN
+        EXECUTE 'DELETE FROM public.driver_profiles WHERE id = $1' USING p_user_id;
+    END IF;
     DELETE FROM public.profiles WHERE id = p_user_id;
 END;
 $$;
