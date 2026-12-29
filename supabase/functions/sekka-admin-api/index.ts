@@ -834,10 +834,11 @@ async function buildBootstrapPayload(sb, me) {
       order_reference_number: ord?.order_reference_number || ord?.order_number || ""
     };
   });
-  // حساب عمولة المندوب الثابتة (٥ جنيه افتراضياً لكل أوردر اتوصل أو اتلغى أو رجع) بشكل مستقل عن الفواتير
+  // حساب عمولة المندوب الثابتة (٥ جنيه افتراضياً لكل أوردر اتوصل أو رجع للمطعم — الأوردرات الملغاة لا تُحتسب)
   const courierFeeUnit = Number(settingsRes.data?.restaurant_courier_fee_egp ?? 5) >= 0 ? Number(settingsRes.data?.restaurant_courier_fee_egp ?? 5) : 5;
   const courierFeeTableReady = !courierFeeRes?.error;
-  const rawCourierFees = Array.isArray(courierFeeRes?.data) ? courierFeeRes.data : [];
+  const rawCourierFees = (Array.isArray(courierFeeRes?.data) ? courierFeeRes.data : [])
+    .filter((cf)=>String(cf.event_reason || "") !== "CANCELLED" && String(cf.order_final_status || "") !== "CANCELLED");
   const enrichedCourierFeeLedger = courierFeeTableReady
     ? rawCourierFees.map((cf)=>{
         const ord = orderMap.get(cf.order_id);
@@ -850,7 +851,7 @@ async function buildBootstrapPayload(sb, me) {
         };
       })
     : orders
-        .filter((o)=>["DELIVERED", "COMPLETED", "RETURNED_TO_RESTAURANT", "CANCELLED"].includes(String(o.status || "")))
+        .filter((o)=>["DELIVERED", "COMPLETED", "RETURNED_TO_RESTAURANT"].includes(String(o.status || "")))
         .map((o)=>({
           id: `preview-${o.id}`,
           order_id: o.id,
@@ -861,11 +862,11 @@ async function buildBootstrapPayload(sb, me) {
           order_number: o.order_number || null,
           order_reference_number: o.order_reference_number || o.order_number || "",
           order_final_status: o.status,
-          event_reason: o.status === "CANCELLED" ? "CANCELLED" : (o.status === "RETURNED_TO_RESTAURANT" ? "RETURNED" : "DELIVERED"),
+          event_reason: o.status === "RETURNED_TO_RESTAURANT" ? "RETURNED" : "DELIVERED",
           had_driver_assigned: Boolean(o.assigned_driver_id || o.cancelled_by_driver_id),
           fee_amount_egp: courierFeeUnit,
           fee_status: "DUE",
-          recognized_at: o.delivered_at || o.returned_to_restaurant_at || o.cancelled_at || o.updated_at || o.created_at,
+          recognized_at: o.delivered_at || o.returned_to_restaurant_at || o.updated_at || o.created_at,
           settled_at: null,
           virtual_preview: true
         }));

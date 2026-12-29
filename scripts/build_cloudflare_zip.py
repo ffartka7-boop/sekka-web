@@ -14,6 +14,8 @@ OUT.parent.mkdir(parents=True, exist_ok=True)
 ROOT_FILES = [
     'index.html',
     'admin.html',
+    'privacy.html',
+    'terms.html',
     '404.html',
     '_headers',
     '_redirects',

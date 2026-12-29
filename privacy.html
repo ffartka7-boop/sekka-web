@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>سياسة الخصوصية وحذف الحساب — منظومة سِكّة (سِكّة فود وسِكّة توصيل)</title>
+  <meta name="description" content="سياسة الخصوصية الرسمية وإفصاحات أمان البيانات والأذونات وإجراءات حذف الحساب لتطبيقات منظومة سِكّة (سِكّة فود للمطاعم وسِكّة توصيل للمناديب).">
+  <link rel="icon" type="image/webp" href="assets/sekka-logo.webp">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles/tokens.css?v=20261229c">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Cairo', 'Plus Jakarta Sans', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.75;
+    }
+    .legal-header {
+      background: linear-gradient(135deg, #4B2573 0%, #673B91 58%, #7D49AE 100%);
+      color: #fff;
+      padding: 2rem 1rem 2.5rem;
+    }
+    .legal-container {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 0 1rem;
+    }
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      margin-bottom: 1.5rem;
+    }
+    .brand-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      color: #fff;
+      text-decoration: none;
+      font-weight: 800;
+      font-size: 1.1rem;
+    }
+    .brand-link img {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+    }
+    .nav-pills {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+    .pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.45rem 0.9rem;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.32);
+      background: rgba(255,255,255,0.12);
+      color: #fff;
+      text-decoration: none;
+      font: inherit;
+      font-size: 0.88rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .pill-btn:hover { background: rgba(255,255,255,0.22); }
+    .pill-btn.active { background: #F47A26; border-color: #F47A26; }
+    .legal-header h1 {
+      margin: 0 0 0.45rem;
+      font-size: clamp(1.55rem, 3.2vw, 2.2rem);
+      line-height: 1.3;
+    }
+    .legal-header p {
+      margin: 0;
+      color: #EBE0F6;
+      font-size: 0.98rem;
+    }
+    main {
+      padding: 1.75rem 0 3rem;
+    }
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 1.25rem;
+      padding: 0.9rem 1.1rem;
+      border-radius: 16px;
+      background: var(--primary-soft);
+      border: 1px solid var(--border);
+      font-size: 0.9rem;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 1.35rem 1.4rem;
+      margin-bottom: 1rem;
+      box-shadow: var(--shadow-sm);
+    }
+    .card.highlight {
+      border-color: #F47A26;
+      border-width: 2px;
+    }
+    .card h2 {
+      margin: 0 0 0.65rem;
+      font-size: 1.18rem;
+      color: var(--primary);
+    }
+    .card.highlight h2 { color: #D66012; }
+    .card p { margin: 0 0 0.65rem; color: var(--text); }
+    .card ul, .card ol { margin: 0.35rem 0 0.5rem; padding-inline-start: 1.35rem; }
+    .card li { margin-bottom: 0.35rem; }
+    .data-table-wrap { overflow-x: auto; margin-top: 0.65rem; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+    th, td {
+      text-align: start;
+      padding: 0.65rem 0.75rem;
+      border: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      background: var(--surface-alt);
+      color: var(--primary);
+      font-weight: 700;
+    }
+    .cta-box {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-top: 0.85rem;
+    }
+    .action-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.65rem 1.15rem;
+      border-radius: 12px;
+      background: #673B91;
+      color: #fff;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 0.92rem;
+    }
+    .action-btn.orange { background: #F47A26; }
+    footer {
+      text-align: center;
+      padding: 1.5rem 1rem 2.25rem;
+      color: var(--text-muted);
+      font-size: 0.88rem;
+      border-top: 1px solid var(--border);
+    }
+    footer a { color: var(--primary); font-weight: 700; text-decoration: none; margin: 0 0.5rem; }
+    [data-lang="en"] { display: none; }
+    html[lang="en"] [data-lang="ar"] { display: none; }
+    html[lang="en"] [data-lang="en"] { display: block; }
+    html[lang="en"] span[data-lang="en"], html[lang="en"] a[data-lang="en"] { display: inline; }
+    span[data-lang="ar"], a[data-lang="ar"] { display: inline; }
+  </style>
+</head>
+<body>
+  <header class="legal-header">
+    <div class="legal-container">
+      <div class="top-bar">
+        <a href="index.html" class="brand-link">
+          <img src="assets/sekka-logo.webp" alt="سِكّة">
+          <span data-lang="ar">منظومة سِكّة</span>
+          <span data-lang="en">SEKKA Platform</span>
+        </a>
+        <nav class="nav-pills" aria-label="التنقل القانوني">
+          <a href="index.html" class="pill-btn"><span data-lang="ar">الرئيسية</span><span data-lang="en">Home</span></a>
+          <a href="privacy.html" class="pill-btn active"><span data-lang="ar">سياسة الخصوصية</span><span data-lang="en">Privacy Policy</span></a>
+          <a href="terms.html" class="pill-btn"><span data-lang="ar">الشروط والأحكام</span><span data-lang="en">Terms of Use</span></a>
+          <a href="#account-deletion" class="pill-btn"><span data-lang="ar">حذف الحساب</span><span data-lang="en">Delete Account</span></a>
+          <button type="button" class="pill-btn" id="lang-toggle-btn">English</button>
+        </nav>
+      </div>
+      <div data-lang="ar">
+        <h1>سياسة الخصوصية وأمان البيانات — منظومة سِكّة</h1>
+        <p>تنطبق هذه السياسة على تطبيق <strong>سِكّة فود للمطاعم</strong> (<code>com.sekka.restaurant</code>)، وتطبيق <strong>سِكّة توصيل للمناديب</strong>، وموقع الويب الرسمي لمنظومة سِكّة.</p>
+      </div>
+      <div data-lang="en">
+        <h1>Privacy Policy &amp; Data Safety — SEKKA Platform</h1>
+        <p>This Privacy Policy governs <strong>SEKKA Food for Restaurants</strong> (<code>com.sekka.restaurant</code>), <strong>SEKKA Delivery for Couriers</strong>, and the official SEKKA website.</p>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="legal-container">
+      <!-- ARABIC VERSION -->
+      <div data-lang="ar">
+        <div class="meta-strip">
+          <span><strong>آخر تحديث:</strong> ٢٩ ديسمبر ٢٠٢٦</span>
+          <span><strong>جهة التشغيل:</strong> منظومة سِكّة (جمهورية مصر العربية)</span>
+          <span><strong>بريد الخصوصية والدعم:</strong> <a href="mailto:ffartka7@gmail.com" dir="ltr">ffartka7@gmail.com</a></span>
+        </div>
+
+        <section class="card">
+          <h2>١) التزامنا بحماية خصوصيتك</h2>
+          <p>تحترم منظومة سِكّة خصوصية أصحاب المطاعم والسوبر ماركت والمناديب والعملاء. يقتصر جمعنا للبيانات على الحد الأدنى اللازم لتشغيل خدمات توصيل الطلبات وتوثيق الشركاء وإتمام التسويات المالية بأمان وشفافية كاملة، ووفق متطلبات متجر جوجل بلاي وقوانين حماية البيانات المعمول بها في جمهورية مصر العربية.</p>
+        </section>
+
+        <section class="card">
+          <h2>٢) البيانات التي نجمعها وسبب جمعها</h2>
+          <div class="data-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>نوع البيانات</th>
+                  <th>الأمثلة</th>
+                  <th>الغرض من الجمع</th>
+                  <th>المشاركة مع أطراف إعلانية</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>بيانات حساب جوجل</td>
+                  <td>الاسم، البريد الإلكتروني، معرّف الحساب</td>
+                  <td>تسجيل الدخول الرسمي بحساب جوجل فقط وتثبيت الجلسة الآمنة</td>
+                  <td>لا يُباع ولا يُشارك للإعلانات</td>
+                </tr>
+                <tr>
+                  <td>بيانات المطعم والفروع</td>
+                  <td>اسم المطعم، الشعار، رقم الهاتف، العنوان، إحداثيات الفروع</td>
+                  <td>توثيق النشاط التجاري وتوجيه المناديب لنقطة الاستلام بدقة</td>
+                  <td>لا يُباع ولا يُشارك للإعلانات</td>
+                </tr>
+                <tr>
+                  <td>مستندات التوثيق الرسمية</td>
+                  <td>بطاقة المالك أو المسؤول، صورة السجل التجاري</td>
+                  <td>مراجعة واعتماد الحساب من إدارة سِكّة ومنع الانتحال</td>
+                  <td>تخزين خاص مشفّر للإدارة فقط</td>
+                </tr>
+                <tr>
+                  <td>بيانات الطلبات والإيصالات</td>
+                  <td>قيمة الفاتورة، أجرة التوصيل، صورة الإيصال، موقع العميل وهاتفه</td>
+                  <td>تنفيذ التوصيل وحساب المسافة بالكيلومترات والتحقق عند الاستلام</td>
+                  <td>يظهر للمندوب المعيّن للطلب فقط</td>
+                </tr>
+                <tr>
+                  <td>الموقع الجغرافي</td>
+                  <td>الموقع الدقيق أو التقريبي أثناء استخدام التطبيق</td>
+                  <td>تحديد نقطة المطعم والعميل على الخريطة وحساب المسار والمسافة</td>
+                  <td>لا يُباع ولا يُتتبّع في الخلفية في سِكّة فود</td>
+                </tr>
+                <tr>
+                  <td>وسائط شات الدعم الفني</td>
+                  <td>رسائل نصية، صور، مقاطع صوتية يرسلها المستخدم طوعاً</td>
+                  <td>حل المشكلات الفنية والتشغيلية مع فريق دعم سِكّة</td>
+                  <td>تخزين خاص للإدارة فقط</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>٣) أذونات الجهاز التي يطلبها تطبيق سِكّة فود</h2>
+          <ul>
+            <li><strong>الموقع الجغرافي (أثناء استخدام التطبيق فقط):</strong> لتحديد موقع فرع المطعم ونقطة العميل على الخريطة وحساب المسافة الفعلية بالكيلومترات. لا يقوم تطبيق سِكّة فود بتتبع الموقع في الخلفية.</li>
+            <li><strong>الكاميرا (اختياري وعند ضغط المستخدم فقط):</strong> لتصوير فاتورة أو إيصال الطلب أو إرسال صورة داخل شات الدعم الفني. لا تُفتح الكاميرا أبداً تلقائياً أو في الخلفية.</li>
+            <li><strong>الميكروفون (اختياري وعند ضغط المستخدم فقط):</strong> لتسجيل مقطع صوتي وإرساله إلى فريق الدعم الفني في الشات عند الضغط على زر التسجيل فقط.</li>
+            <li><strong>الإشعارات:</strong> لإخطار المطعم لحظياً بقبول المندوب، تحديثات حالة الطلب، اعتماد الحساب، ورسائل الدعم الفني.</li>
+          </ul>
+        </section>
+
+        <section class="card">
+          <h2>٤) أمان البيانات والتشفير وعزل الصلاحيات</h2>
+          <ul>
+            <li>تُشفَّر جميع البيانات أثناء النقل بين التطبيق والخادم باستخدام بروتوكول تشفير قياسي آمن.</li>
+            <li>تُحفظ رموز الجلسة محلياً داخل مخزن المفاتيح المشفّر الآمن في نظام أندرويد.</li>
+            <li>تُطبّق قاعدة البيانات عزلًا صارماً على مستوى الصفوف بحيث لا يمكن لأي مطعم الوصول إلى طلبات أو مستندات أو إيصالات أو سجلات مالية لمطعم آخر.</li>
+            <li>تُرفع مستندات التوثيق وصور الإيصالات ووسائط الشات إلى مخازن خاصة غير عامة ولا تُعرض إلا بروابط مؤقتة موقّعة للمصرّح لهم فقط.</li>
+          </ul>
+        </section>
+
+        <section class="card">
+          <h2>٥) عدم بيع البيانات ومزودو الخدمة المحدودون</h2>
+          <p>نؤكد بشكل قاطع أن منظومة سِكّة <strong>لا تبيع بيانات المستخدمين</strong> ولا تستخدمها في الإعلانات الموجّهة ولا تشاركها مع وسطاء بيانات. تقتصر المعالجة على البنية السحابية المؤمّنة لتشغيل قواعد البيانات والتخزين المشفّر، وخدمات الخرائط المفتوحة المصدر لرسم الشوارع وحساب المسارات دون إرسال أرقام الهواتف أو البيانات المالية لمزودي الخرائط.</p>
+        </section>
+
+        <section class="card">
+          <h2>٦) الاحتفاظ بالبيانات والحذف التلقائي</h2>
+          <p>تُحتفظ بيانات الحساب والمستندات طوال فترة فعالية حساب المطعم. وتُطبّق المنصة سياسة تنظيف تلقائي لصور الإثباتات والإيصالات التشغيلية المؤقتة بعد انتهاء المدة التشغيلية المعتمدة، مع الاحتفاظ بملخصات القيود المالية المستحقة أو المُسوّاة للأغراض المحاسبية والقانونية فقط.</p>
+        </section>
+
+        <section class="card highlight" id="account-deletion">
+          <h2>٧) إجراءات طلب حذف الحساب والبيانات نهائياً</h2>
+          <p>يمكن لأي صاحب مطعم أو مستخدم في تطبيق <strong>سِكّة فود</strong> أو <strong>سِكّة توصيل</strong> طلب حذف حسابه وجميع بياناته الشخصية في أي وقت بإحدى الطرق التالية:</p>
+          <ol>
+            <li><strong>من داخل التطبيق:</strong> افتح قائمة <strong>«المزيد» ← «الدعم الفني»</strong> وأرسل رسالة تطلب فيها «حذف الحساب نهائياً».</li>
+            <li><strong>عبر البريد الإلكتروني الرسمي:</strong> أرسل رسالة من نفس حساب جوجل المسجّل إلى <a href="mailto:ffartka7@gmail.com?subject=طلب%20حذف%20حساب%20سكة" dir="ltr">ffartka7@gmail.com</a> بعنوان <strong>«طلب حذف حساب سِكّة»</strong> مع ذكر اسم المطعم أو رقم الهاتف المسجّل.</li>
+          </ol>
+          <p><strong>ماذا يُحذف وما المدة الزمنية؟</strong></p>
+          <ul>
+            <li><strong>مدة التنفيذ:</strong> تتم مراجعة الطلب وتنفيذ الحذف خلال <strong>٧ أيام عمل كحد أقصى</strong> مع إرسال تأكيد بالبريد الإلكتروني.</li>
+            <li><strong>البيانات التي تُحذف نهائياً:</strong> حساب المصادقة، الملف الشخصي وبيانات المطعم والفروع، مستندات التوثيق المرفوعة، شعار المطعم، وسائط شات الدعم، ورموز الجلسات والإشعارات.</li>
+            <li><strong>البيانات المستثناة مؤقتاً للالتزام المحاسبي:</strong> أي تسوية مالية معلّقة أو سجلات فواتير مُغلقة يفرض القانون أو المراجعة المحاسبية الاحتفاظ بملخصها دون بيانات شخصية غير لازمة.</li>
+          </ul>
+          <div class="cta-box">
+            <a class="action-btn orange" href="mailto:ffartka7@gmail.com?subject=طلب%20حذف%20حساب%20سكة%20فود">إرسال طلب حذف الحساب بالبريد الآن</a>
+            <a class="action-btn" href="terms.html">قراءة الشروط والأحكام</a>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>٨) خصوصية الأطفال والتعديلات والتواصل</h2>
+          <p>تطبيقات منظومة سِكّة موجهة للأعمال التجارية والبالغين بعمر <strong>١٨ عاماً فأكثر</strong> فقط، ولا تستهدف الأطفال دون ١٣ عاماً ولا تجمع أي بيانات عنهم عمداً. عند تحديث هذه السياسة سننشر النسخة المحدثة وتاريخها في هذه الصفحة وداخل التطبيق.</p>
+          <p>لأي استفسار يتعلق بالخصوصية أو حقوق البيانات تواصل معنا عبر: <a href="mailto:ffartka7@gmail.com" dir="ltr">ffartka7@gmail.com</a>.</p>
+        </section>
+      </div>
+
+      <!-- ENGLISH VERSION -->
+      <div data-lang="en" dir="ltr">
+        <div class="meta-strip">
+          <span><strong>Last Updated:</strong> December 29, 2026</span>
+          <span><strong>Operator:</strong> SEKKA Platform (Arab Republic of Egypt)</span>
+          <span><strong>Privacy &amp; Support Email:</strong> <a href="mailto:ffartka7@gmail.com">ffartka7@gmail.com</a></span>
+        </div>
+
+        <section class="card">
+          <h2>1) Our Commitment to Privacy</h2>
+          <p>SEKKA respects the privacy of restaurant owners, supermarket partners, couriers, and delivery recipients. We collect only the minimum data required to authenticate accounts, verify business documents, dispatch delivery orders, and maintain accurate financial settlements in full compliance with Google Play Developer Policies and applicable Egyptian data protection laws.</p>
+        </section>
+
+        <section class="card">
+          <h2>2) Data We Collect &amp; Purpose</h2>
+          <div class="data-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Data Category</th>
+                  <th>Examples</th>
+                  <th>Purpose</th>
+                  <th>Ad / Broker Sharing</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Google Account Info</td>
+                  <td>Full name, email address, account ID</td>
+                  <td>Official Google Sign-In authentication &amp; secure session persistence</td>
+                  <td>Never sold or shared for ads</td>
+                </tr>
+                <tr>
+                  <td>Business &amp; Branch Info</td>
+                  <td>Restaurant name, logo, phone, address, branch coordinates</td>
+                  <td>Account verification &amp; accurate courier pickup routing</td>
+                  <td>Never sold or shared for ads</td>
+                </tr>
+                <tr>
+                  <td>Verification Documents</td>
+                  <td>Owner/Manager National ID, Commercial Register</td>
+                  <td>Admin identity &amp; business verification to prevent fraud</td>
+                  <td>Private encrypted Admin access only</td>
+                </tr>
+                <tr>
+                  <td>Orders &amp; Receipts</td>
+                  <td>Invoice total, delivery fee, receipt photo, customer pin &amp; phone</td>
+                  <td>Order fulfillment, road-distance calculation, handover proof</td>
+                  <td>Shared strictly with the assigned courier</td>
+                </tr>
+                <tr>
+                  <td>Location</td>
+                  <td>Precise / approximate location while using the app</td>
+                  <td>Pinning restaurant branch &amp; customer drop-off and calculating distance</td>
+                  <td>No background tracking in SEKKA Food</td>
+                </tr>
+                <tr>
+                  <td>Support Chat Media</td>
+                  <td>Text messages, photos, voice recordings voluntarily sent by user</td>
+                  <td>Resolving technical &amp; operational support tickets</td>
+                  <td>Private encrypted Admin access only</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>3) Device Permissions Disclosure (SEKKA Food)</h2>
+          <ul>
+            <li><strong>Location (While Using the App Only):</strong> Used strictly to pin your restaurant branch and customer delivery address and compute road distance. SEKKA Food does not collect background location.</li>
+            <li><strong>Camera (User-Initiated Only):</strong> Used only when you tap the camera button to capture an order receipt photo or send an image in Support Chat.</li>
+            <li><strong>Microphone (User-Initiated Only):</strong> Used only when you tap record to send a voice note in Support Chat.</li>
+            <li><strong>Notifications:</strong> Used for real-time order status updates, verification approval notices, and support replies.</li>
+          </ul>
+        </section>
+
+        <section class="card">
+          <h2>4) Data Security, Encryption &amp; Isolation</h2>
+          <ul>
+            <li>All network traffic between the app and backend is encrypted in transit using HTTPS/TLS.</li>
+            <li>Session tokens are stored encrypted locally using Android Keystore.</li>
+            <li>All database tables enforce strict server-side row-level security (RLS) so no restaurant can view or modify another restaurant's orders, documents, or financial records.</li>
+            <li>Verification documents, order receipts, and support media reside in private non-public storage buckets accessed only via short-lived signed URLs.</li>
+          </ul>
+        </section>
+
+        <section class="card">
+          <h2>5) No Data Sale &amp; Limited Service Providers</h2>
+          <p>SEKKA <strong>never sells user data</strong> and does not integrate third-party advertising SDKs. Data is processed exclusively by our secure cloud database/storage infrastructure and open-source map/routing tiles (which receive map coordinates only, never customer phone numbers or financial totals).</p>
+        </section>
+
+        <section class="card">
+          <h2>6) Data Retention &amp; Automated Cleanup</h2>
+          <p>Account profiles and business documents are retained while your account remains active. Temporary delivery proofs and operational receipt media undergo automated scheduled cleanup per retention policy, while settled financial ledger summaries are retained strictly as required for accounting and legal compliance.</p>
+        </section>
+
+        <section class="card highlight" id="account-deletion-en">
+          <h2>7) Account &amp; Data Deletion Request (Google Play Policy)</h2>
+          <p>Users of <strong>SEKKA Food</strong> and <strong>SEKKA Delivery</strong> may request permanent deletion of their account and associated personal data at any time through either method:</p>
+          <ol>
+            <li><strong>In-App Request:</strong> Open <strong>More → Support Chat</strong> and submit a message requesting <em>"Permanent Account Deletion"</em>.</li>
+            <li><strong>Email Request:</strong> Email <a href="mailto:ffartka7@gmail.com?subject=SEKKA%20Account%20Deletion%20Request">ffartka7@gmail.com</a> from your registered Google account email with subject <strong>"SEKKA Account Deletion Request"</strong> and your restaurant/account name.</li>
+          </ol>
+          <p><strong>Deletion Timeline &amp; Scope:</strong></p>
+          <ul>
+            <li><strong>Processing Time:</strong> Verified and completed within <strong>7 business days</strong> with email confirmation.</li>
+            <li><strong>Deleted Data:</strong> Authentication account, business/profile records, branch details, uploaded verification documents, logos, support chat media, and push/session tokens.</li>
+            <li><strong>Retained for Legal/Accounting Obligations:</strong> Open settlement balances (until settled) and anonymized/summary accounting records where legally required.</li>
+          </ul>
+          <div class="cta-box">
+            <a class="action-btn orange" href="mailto:ffartka7@gmail.com?subject=SEKKA%20Account%20Deletion%20Request">Request Account Deletion via Email</a>
+            <a class="action-btn" href="terms.html">Read Terms of Use</a>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>8) Children's Privacy &amp; Contact</h2>
+          <p>SEKKA apps are commercial business tools strictly for users aged <strong>18 and older</strong> and do not knowingly collect data from children under 13. For any privacy questions, contact <a href="mailto:ffartka7@gmail.com">ffartka7@gmail.com</a>.</p>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="legal-container">
+      <div style="margin-bottom:0.4rem;">
+        <a href="index.html"><span data-lang="ar">الموقع الرئيسي</span><span data-lang="en">Home</span></a> ·
+        <a href="privacy.html"><span data-lang="ar">سياسة الخصوصية</span><span data-lang="en">Privacy Policy</span></a> ·
+        <a href="terms.html"><span data-lang="ar">الشروط والأحكام</span><span data-lang="en">Terms of Use</span></a> ·
+        <a href="#account-deletion"><span data-lang="ar">حذف الحساب</span><span data-lang="en">Delete Account</span></a>
+      </div>
+      <div>© 2026 منظومة سِكّة — SEKKA Platform. All rights reserved.</div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const btn = document.getElementById('lang-toggle-btn');
+      const html = document.documentElement;
+      function apply(lang) {
+        html.lang = lang;
+        html.dir = lang === 'en' ? 'ltr' : 'rtl';
+        btn.textContent = lang === 'en' ? 'العربية' : 'English';
+      }
+      if (new URLSearchParams(location.search).get('lang') === 'en') apply('en');
+      btn.addEventListener('click', function () {
+        apply(html.lang === 'en' ? 'ar' : 'en');
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1183,15 +1183,15 @@
     const totalDueEgp = cfSummary.reduce((a, x) => a + Number(x.due_fee_egp || 0), 0);
     const totalSettledEgp = cfSummary.reduce((a, x) => a + Number(x.settled_fee_egp || 0), 0);
     const totalOrdersFeeCount = cfSummary.reduce((a, x) => a + Number(x.total_orders || 0), 0);
-    const totalCancelledFeeCount = cfSummary.reduce((a, x) => a + Number(x.cancelled_count || 0) + Number(x.returned_count || 0), 0);
+    const totalCancelledFeeCount = cfSummary.reduce((a, x) => a + Number(x.returned_count || 0), 0);
 
     container.innerHTML = `
       <div style="display:grid;gap:0.85rem;">
         <section class="panel" style="border-color:rgba(244,122,38,0.45);">
           <div class="panel-head">
             <div>
-              <h2>عمولة المندوب على المطاعم (${unitFee} ج.م لكل أوردر موصّل أو ملغي)</h2>
-              <small style="color:var(--text-muted);">حساب مستقل تماماً عن نسبة عمولة الفاتورة • يُحتسب آلياً على كل أوردر اتوصل أو اتلغى أو رجع للمطعم.</small>
+              <h2>عمولة المندوب على المطاعم (${unitFee} ج.م لكل أوردر موصّل أو مرتجع)</h2>
+              <small style="color:var(--text-muted);">حساب مستقل تماماً عن نسبة عمولة الفاتورة • يُحتسب آلياً على كل أوردر اتوصل أو رجع للمطعم (الأوردرات الملغاة لا تُحتسب).</small>
             </div>
             <span class="badge badge-orange num">${cfLedger.length} قيد</span>
           </div>
@@ -1215,10 +1215,10 @@
             <div class="kpi-card purple">
               <span class="kpi-card-label">إجمالي الأوردرات المحتسبة</span>
               <strong class="kpi-card-val num">${totalOrdersFeeCount}</strong>
-              <span class="kpi-card-sub">موصّلة + ملغاة + مرتجعة</span>
+              <span class="kpi-card-sub">موصّلة + مرتجعة فقط</span>
             </div>
             <div class="kpi-card blue">
-              <span class="kpi-card-label">أوردرات ملغاة / مرتجعة</span>
+              <span class="kpi-card-label">أوردرات مرتجعة للفرع</span>
               <strong class="kpi-card-val num">${totalCancelledFeeCount}</strong>
               <span class="kpi-card-sub">محتسبة بـ ${unitFee} ج لكل طلب</span>
             </div>
@@ -1226,7 +1226,7 @@
 
           <h3 style="font-size:0.9rem;margin-top:0.25rem;">ملخص حساب كل مطعم (${cfSummary.length})</h3>
           ${cfSummary.length === 0
-            ? `<div class="empty-card"><strong>لا توجد طلبات منتهية أو ملغاة للمطاعم بعد</strong><small>أي طلب بيتوصل أو بيتلغي أو بيرجع للمطعم هيتسجل هنا تلقائياً بـ ${unitFee} ج.م.</small></div>`
+            ? `<div class="empty-card"><strong>لا توجد طلبات مكتملة أو مرتجعة للمطاعم بعد</strong><small>أي طلب بيتوصل أو بيرجع للمطعم هيتسجل هنا تلقائياً بـ ${unitFee} ج.م، والطلبات الملغاة لا تُحتسب.</small></div>`
             : `<div class="courier-fee-summary-grid">${cfSummary.map(s => `
                 <article class="entity-card">
                   <div class="entity-head">
@@ -1238,7 +1238,7 @@
                   </div>
                   <div class="entity-info-chips">
                     <span class="info-chip num">موصل: ${Number(s.delivered_count || 0)}</span>
-                    <span class="info-chip num">ملغي/مرتجع: ${Number(s.cancelled_count || 0) + Number(s.returned_count || 0)}</span>
+                    <span class="info-chip num">مرتجع: ${Number(s.returned_count || 0)}</span>
                     <span class="info-chip num">إجمالي (${Number(s.total_orders || 0)} طلب): ${Number(s.total_fee_egp || 0)} ج</span>
                     <span class="info-chip num">محصّل: ${Number(s.settled_fee_egp || 0)} ج</span>
                   </div>
@@ -1251,8 +1251,8 @@
           ${cfLedger.length > 0 ? `
             <h3 style="font-size:0.9rem;margin-top:0.35rem;">تفاصيل أوردرات عمولة المندوب (أحدث ${Math.min(cfLedger.length, 40)} طلب)</h3>
             <div class="entity-grid">${cfLedger.slice(0, 40).map(cf => {
-              const reasonLabel = cf.event_reason === 'CANCELLED' ? 'ملغي' : cf.event_reason === 'RETURNED' ? 'مرتجع للفرع' : 'تم التوصيل';
-              const reasonBadge = cf.event_reason === 'CANCELLED' ? 'badge-red' : cf.event_reason === 'RETURNED' ? 'badge-orange' : 'badge-green';
+              const reasonLabel = cf.event_reason === 'RETURNED' ? 'مرتجع للفرع' : 'تم التوصيل';
+              const reasonBadge = cf.event_reason === 'RETURNED' ? 'badge-orange' : 'badge-green';
               return `
                 <article class="entity-card">
                   <div class="entity-head">
@@ -3786,7 +3786,7 @@
             </div>
             <div class="field"><label>عمولة المطعم % على الفاتورة (اختياري)</label><input class="input num" type="number" min="0" max="100" step="0.5" id="ps-rest-comm" value="${ps.restaurant_commission_percent ?? ''}"></div>
             <div class="field"><label>عمولة المندوب % (اختياري)</label><input class="input num" type="number" min="0" max="100" step="0.5" id="ps-drv-comm" value="${ps.driver_commission_percent ?? ''}"></div>
-            <div class="field"><label>عمولة المندوب الثابتة على المطعم لكل أوردر موصّل أو ملغي (ج.م)</label><input class="input num" type="number" min="0" step="0.5" id="ps-courier-fee" value="${Number(ps.restaurant_courier_fee_egp ?? 5)}"></div>
+            <div class="field"><label>عمولة المندوب الثابتة على المطعم لكل أوردر موصّل أو مرتجع (ج.م)</label><input class="input num" type="number" min="0" step="0.5" id="ps-courier-fee" value="${Number(ps.restaurant_courier_fee_egp ?? 5)}"></div>
           </div>
           <div id="ps-distance-preview" style="padding:0.8rem 0.95rem;border-radius:var(--radius-md);background:color-mix(in srgb,var(--primary) 8%,var(--surface-alt));border:1px solid color-mix(in srgb,var(--primary) 28%,var(--border));display:grid;gap:0.45rem;">
             <strong style="font-size:0.84rem;color:var(--primary);">معاينة فورية لحساب أجرة التوصيل عند تحديد نقطة العميل على الخريطة:</strong>

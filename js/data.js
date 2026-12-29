@@ -148,7 +148,7 @@ window.createEmptySekkaState = function createEmptySekkaState() {
         sections: { ecosystem: true, downloads: true, journey: true, security: true, faq: true }
       },
       app_releases: {
-        partnerApp: { name: 'سِكّة فود للمطاعم والسوبر ماركت', version: '8.4.1', downloadUrl: 'https://eerymnwjpnhgezfxaoyc.supabase.co/storage/v1/object/public/app-releases/sekka-food-v8.4.1.apk?download=sekka-food-v8.4.1.apk', storeUrl: '', fileName: 'sekka-food-v8.4.1.apk', sizeLabel: '٤١.١ ميجابايت', changelog: 'إصلاح إلغاء الطلبات المنشأة من المطعم واستقرار دورة الرحلة، إصلاح فتح الكاميرا وطلب الإذن في شات الدعم، وتقوية تثبيت الجلسة ومنع الانهيار.', published: true, updatedAt: '' },
+        partnerApp: { name: 'سِكّة فود للمطاعم والسوبر ماركت', version: '8.4.2', downloadUrl: 'https://eerymnwjpnhgezfxaoyc.supabase.co/storage/v1/object/public/app-releases/sekka-food-v8.4.2.apk?download=sekka-food-v8.4.2.apk', storeUrl: '', fileName: 'sekka-food-v8.4.2.apk', sizeLabel: '٤١.١ ميجابايت', changelog: 'حذف الدخول بالبريد الإلكتروني والاقتصار على حساب جوجل الرسمي فقط، إلغاء احتساب الطلبات الملغاة من عمولة المندوب المنفصلة (٥ ج.م)، إصلاح شارة جرس الإشعارات بالواجهة الرئيسية، وتجهيز التوقيع والسياسات الكاملة لمتجر جوجل بلاي.', published: true, updatedAt: '' },
         deliveryApp: { name: 'سِكّة توصيل (المندوب)', version: '1.0.2', downloadUrl: 'https://eerymnwjpnhgezfxaoyc.supabase.co/storage/v1/object/public/app-releases/sekka-delivery-v1.0.2.apk?download=sekka-delivery-v1.0.2.apk', storeUrl: '', fileName: 'sekka-delivery-v1.0.2.apk', sizeLabel: '٣٤.٣ ميجابايت', changelog: 'مركز الإشعارات اللحظي الجديد مع العداد الرقمي والفلاتر والتنقل السريع، الإغلاق اللحظي عند الحظر، وتوحيد التحديثات مع سِكّة فود والموقع.', published: true, updatedAt: '' }
       }
     },

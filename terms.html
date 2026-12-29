@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>الشروط والأحكام — منظومة سِكّة (سِكّة فود وسِكّة توصيل)</title>
+  <meta name="description" content="الشروط والأحكام الرسمية لاستخدام تطبيق سِكّة فود للمطاعم وتطبيق سِكّة توصيل للمناديب ومنصة سِكّة في جمهورية مصر العربية.">
+  <link rel="icon" type="image/webp" href="assets/sekka-logo.webp">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles/tokens.css?v=20261229c">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Cairo', 'Plus Jakarta Sans', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.75;
+    }
+    .legal-header {
+      background: linear-gradient(135deg, #4B2573 0%, #673B91 58%, #7D49AE 100%);
+      color: #fff;
+      padding: 2rem 1rem 2.5rem;
+    }
+    .legal-container {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 0 1rem;
+    }
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      margin-bottom: 1.5rem;
+    }
+    .brand-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      color: #fff;
+      text-decoration: none;
+      font-weight: 800;
+      font-size: 1.1rem;
+    }
+    .brand-link img {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+    }
+    .nav-pills {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+    .pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.45rem 0.9rem;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.32);
+      background: rgba(255,255,255,0.12);
+      color: #fff;
+      text-decoration: none;
+      font: inherit;
+      font-size: 0.88rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .pill-btn:hover { background: rgba(255,255,255,0.22); }
+    .pill-btn.active { background: #F47A26; border-color: #F47A26; }
+    .legal-header h1 {
+      margin: 0 0 0.45rem;
+      font-size: clamp(1.55rem, 3.2vw, 2.2rem);
+      line-height: 1.3;
+    }
+    .legal-header p {
+      margin: 0;
+      color: #EBE0F6;
+      font-size: 0.98rem;
+    }
+    main { padding: 1.75rem 0 3rem; }
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 1.25rem;
+      padding: 0.9rem 1.1rem;
+      border-radius: 16px;
+      background: var(--primary-soft);
+      border: 1px solid var(--border);
+      font-size: 0.9rem;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 1.35rem 1.4rem;
+      margin-bottom: 1rem;
+      box-shadow: var(--shadow-sm);
+    }
+    .card h2 {
+      margin: 0 0 0.65rem;
+      font-size: 1.18rem;
+      color: var(--primary);
+    }
+    .card p { margin: 0 0 0.65rem; }
+    .card ul { margin: 0.35rem 0 0.5rem; padding-inline-start: 1.35rem; }
+    .card li { margin-bottom: 0.35rem; }
+    footer {
+      text-align: center;
+      padding: 1.5rem 1rem 2.25rem;
+      color: var(--text-muted);
+      font-size: 0.88rem;
+      border-top: 1px solid var(--border);
+    }
+    footer a { color: var(--primary); font-weight: 700; text-decoration: none; margin: 0 0.5rem; }
+    [data-lang="en"] { display: none; }
+    html[lang="en"] [data-lang="ar"] { display: none; }
+    html[lang="en"] [data-lang="en"] { display: block; }
+    html[lang="en"] span[data-lang="en"], html[lang="en"] a[data-lang="en"] { display: inline; }
+    span[data-lang="ar"], a[data-lang="ar"] { display: inline; }
+  </style>
+</head>
+<body>
+  <header class="legal-header">
+    <div class="legal-container">
+      <div class="top-bar">
+        <a href="index.html" class="brand-link">
+          <img src="assets/sekka-logo.webp" alt="سِكّة">
+          <span data-lang="ar">منظومة سِكّة</span>
+          <span data-lang="en">SEKKA Platform</span>
+        </a>
+        <nav class="nav-pills" aria-label="التنقل القانوني">
+          <a href="index.html" class="pill-btn"><span data-lang="ar">الرئيسية</span><span data-lang="en">Home</span></a>
+          <a href="privacy.html" class="pill-btn"><span data-lang="ar">سياسة الخصوصية</span><span data-lang="en">Privacy Policy</span></a>
+          <a href="terms.html" class="pill-btn active"><span data-lang="ar">الشروط والأحكام</span><span data-lang="en">Terms of Use</span></a>
+          <a href="privacy.html#account-deletion" class="pill-btn"><span data-lang="ar">حذف الحساب</span><span data-lang="en">Delete Account</span></a>
+          <button type="button" class="pill-btn" id="lang-toggle-btn">English</button>
+        </nav>
+      </div>
+      <div data-lang="ar">
+        <h1>الشروط والأحكام الرسمية — منظومة سِكّة</h1>
+        <p>تنظّم هذه الشروط استخدام تطبيق <strong>سِكّة فود للمطاعم</strong>، وتطبيق <strong>سِكّة توصيل للمناديب</strong>، وموقع الويب الرسمي لمنظومة سِكّة.</p>
+      </div>
+      <div data-lang="en">
+        <h1>Official Terms of Use — SEKKA Platform</h1>
+        <p>These Terms govern use of <strong>SEKKA Food for Restaurants</strong>, <strong>SEKKA Delivery for Couriers</strong>, and the official SEKKA website.</p>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="legal-container">
+      <div data-lang="ar">
+        <div class="meta-strip">
+          <span><strong>آخر تحديث:</strong> ٢٩ ديسمبر ٢٠٢٦</span>
+          <span><strong>النطاق الجغرافي:</strong> جمهورية مصر العربية</span>
+          <span><strong>البريد الرسمي:</strong> <a href="mailto:ffartka7@gmail.com" dir="ltr">ffartka7@gmail.com</a></span>
+        </div>
+
+        <section class="card">
+          <h2>١) القبول ونطاق الخدمة</h2>
+          <p>باستخدامك لتطبيق <strong>سِكّة فود</strong> أو أي خدمة تابعة لمنظومة سِكّة، فإنك تقر بموافقتك على هذه الشروط وبأنك مخوّل قانوناً بإدارة نشاط المطعم أو المتجر وبعمر لا يقل عن ١٨ عاماً. توفر سِكّة بنية تقنية لربط المطاعم والسوبر ماركت بمناديب التوصيل المعتمدين ومتابعة الرحلات والتسويات المالية.</p>
+        </section>
+
+        <section class="card">
+          <h2>٢) التسجيل بحساب جوجل الرسمي وتوثيق الحساب</h2>
+          <ul>
+            <li>يقتصر تسجيل الدخول في سِكّة فود على حساب جوجل الرسمي فقط لضمان أمان الجلسات ومنع انتحال الحسابات.</li>
+            <li>يلتزم المطعم بتقديم بيانات دقيقة ومستندات توثيق سارية وواضحة (بطاقة صاحب أو مسؤول المطعم وصورة السجل التجاري).</li>
+            <li>لا يُسمح بنشر طلبات توصيل فعلية قبل مراجعة المستندات واعتماد الحساب من إدارة سِكّة.</li>
+          </ul>
+        </section>
+
+        <section class="card">
+          <h2>٣) نشر الطلبات والإيصالات وحاسبة المسافة بالكيلومترات</h2>
+          <ul>
+            <li>يلتزم المطعم بإدخال قيمة فاتورة الطعام الصحيحة وتحديد موقع العميل بدقة وإدخال رقم هاتف صحيح وإرفاق صورة واضحة لإيصال الطلب.</li>
+            <li>تُحسب أجرة التوصيل المقترحة تلقائياً وفق المسافة على الخريطة بحد أدنى ٥٠ ج.م مضافاً إليه سعر الكيلومتر الإضافي المحدد من إدارة المنصة.</li>
+            <li>لا يجوز تعديل أجرة التوصيل بعد قبول المندوب للطلب، ولا يجوز النشر من فرع غير مفعّل.</li>
+          </ul>
+        </section>
+
+        <section class="card">
+          <h2>٤) قواعد العمولات والتسويات المالية</h2>
+          <ul>
+            <li>تُحتسب عمولة المطعم النسبية (عند تفعيلها) على قيمة فاتورة الطعام فقط دون أجرة التوصيل، وتُستحق عند استلام المندوب للأوردر.</li>
+            <li>تُحتسب عمولة المندوب المنفصلة (٥ ج.م أو حسب إعداد الإدارة) على الأوردرات <strong>المكتملة أو المرتجعة بعد الاستلام فقط</strong>.</li>
+            <li><strong>الطلبات الملغاة لا تُحتسب:</strong> لا تُضاف عمولة المندوب المنفصلة على المطعم في حال إلغاء الطلب.</li>
+          </ul>
+        </section>
+
+        <section class="card">
+          <h2>٥) إلغاء الطلبات وكود الاسترجاع الرباعي</h2>
+          <p>يمكن للمطعم إلغاء الطلب المؤهل للإلغاء مع تحديد سبب واضح، ويُغلق الطلب فوراً بدون احتساب عمولة مندوب. أما في حال استلام المندوب للطلب وتعذر تسليمه للعميل، يلتزم المندوب بإعادة الطلب للفرع وإتمام الإغلاق عبر كود الاسترجاع الرباعي الظاهر لدى المطعم.</p>
+        </section>
+
+        <section class="card">
+          <h2>٦) الفروع والسجلات وإيقاف الحساب</h2>
+          <p>يحق للمطعم تفعيل أو إيقاف فروعه مؤقتاً مع الحفاظ على السجلات التاريخية والقيود المالية لأغراض المراجعة. وتحتفظ إدارة سِكّة بالحق في إيقاف أو حظر أي حساب لحظياً عند ثبوت تقديم مستندات غير صحيحة أو التحايل أو الإضرار بالعملاء أو المناديب أو مخالفة هذه الشروط.</p>
+        </section>
+
+        <section class="card">
+          <h2>٧) الملكية الفكرية والتحديثات والقانون الحاكم</h2>
+          <p>جميع العلامات التجارية والتصاميم والشيفرات البرمجية لمنظومة سِكّة مملوكة حصرياً لها. قد تطلب المنصة تحديث التطبيق لإصدار أحدث لضمان استمرارية التشغيل والأمان. وتخضع هذه الشروط لقوانين جمهورية مصر العربية، وللدعم أو الشكاوى يمكنك التواصل عبر شات الدعم داخل التطبيق أو عبر البريد: <a href="mailto:ffartka7@gmail.com" dir="ltr">ffartka7@gmail.com</a>.</p>
+        </section>
+      </div>
+
+      <div data-lang="en" dir="ltr">
+        <div class="meta-strip">
+          <span><strong>Last Updated:</strong> December 29, 2026</span>
+          <span><strong>Jurisdiction:</strong> Arab Republic of Egypt</span>
+          <span><strong>Official Support:</strong> <a href="mailto:ffartka7@gmail.com">ffartka7@gmail.com</a></span>
+        </div>
+
+        <section class="card">
+          <h2>1) Acceptance &amp; Service Scope</h2>
+          <p>By using <strong>SEKKA Food</strong> or any SEKKA Platform service, you agree to these Terms and confirm you are at least 18 years old and authorized to represent your restaurant or store. SEKKA provides digital dispatch, live courier tracking, and financial settlement infrastructure.</p>
+        </section>
+
+        <section class="card">
+          <h2>2) Official Google Sign-In &amp; Account Verification</h2>
+          <ul>
+            <li>Sign-in to SEKKA Food exclusively uses Official Google Sign-In to ensure account security.</li>
+            <li>Restaurants must submit accurate business details and valid verification documents (Owner/Manager National ID and Commercial Register).</li>
+            <li>Live order publishing unlocks only after official Admin review and approval.</li>
+          </ul>
+        </section>
+
+        <section class="card">
+          <h2>3) Order Publishing, Receipts &amp; Distance Pricing</h2>
+          <ul>
+            <li>Restaurants must enter accurate invoice totals, pinned customer drop-off locations, valid phone numbers, and clear receipt photos prior to publishing.</li>
+            <li>Delivery fees are calculated automatically based on road distance with a 50 EGP minimum plus the Admin-configured extra per-km rate.</li>
+            <li>Delivery fees cannot be modified after courier acceptance, and inactive branches cannot publish orders.</li>
+          </ul>
+        </section>
+
+        <section class="card">
+          <h2>4) Commissions &amp; Financial Settlements</h2>
+          <ul>
+            <li>Optional restaurant percentage commissions apply strictly to food invoice totals upon pickup and never to delivery fees.</li>
+            <li>Separate per-order courier fees (5 EGP or per Admin settings) apply strictly to <strong>delivered or returned-after-pickup orders</strong>.</li>
+            <li><strong>Cancelled Orders Excluded:</strong> Cancelled orders never incur the separate courier fee on the restaurant.</li>
+          </ul>
+        </section>
+
+        <section class="card">
+          <h2>5) Cancellations &amp; 4-Digit Return Code</h2>
+          <p>Restaurants may cancel eligible orders with a clear reason without incurring courier fee charges. When a picked-up order cannot be delivered to the customer, the courier must return it to the branch and confirm completion using the 4-digit return code displayed in SEKKA Food.</p>
+        </section>
+
+        <section class="card">
+          <h2>6) Branches, Audit Integrity &amp; Account Suspension</h2>
+          <p>Restaurants may activate or pause branches while historical order and ledger records are preserved for accounting integrity. SEKKA Administration reserves the right to immediately suspend accounts in real time in the event of fraudulent documents, policy violations, or misuse.</p>
+        </section>
+
+        <section class="card">
+          <h2>7) Intellectual Property, Updates &amp; Governing Law</h2>
+          <p>All SEKKA branding, designs, and software are proprietary. Mandatory security updates may be required to continue accessing live services. These Terms are governed by the laws of the Arab Republic of Egypt. Contact support via in-app chat or <a href="mailto:ffartka7@gmail.com">ffartka7@gmail.com</a>.</p>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="legal-container">
+      <div style="margin-bottom:0.4rem;">
+        <a href="index.html"><span data-lang="ar">الموقع الرئيسي</span><span data-lang="en">Home</span></a> ·
+        <a href="privacy.html"><span data-lang="ar">سياسة الخصوصية</span><span data-lang="en">Privacy Policy</span></a> ·
+        <a href="terms.html"><span data-lang="ar">الشروط والأحكام</span><span data-lang="en">Terms of Use</span></a> ·
+        <a href="privacy.html#account-deletion"><span data-lang="ar">حذف الحساب</span><span data-lang="en">Delete Account</span></a>
+      </div>
+      <div>© 2026 منظومة سِكّة — SEKKA Platform. All rights reserved.</div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const btn = document.getElementById('lang-toggle-btn');
+      const html = document.documentElement;
+      function apply(lang) {
+        html.lang = lang;
+        html.dir = lang === 'en' ? 'ltr' : 'rtl';
+        btn.textContent = lang === 'en' ? 'العربية' : 'English';
+      }
+      if (new URLSearchParams(location.search).get('lang') === 'en') apply('en');
+      btn.addEventListener('click', function () {
+        apply(html.lang === 'en' ? 'ar' : 'en');
+      });
+    })();
+  </script>
+</body>
+</html>
