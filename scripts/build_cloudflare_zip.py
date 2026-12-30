@@ -20,6 +20,8 @@ ROOT_FILES = [
     '_headers',
     '_redirects',
     'robots.txt',
+    'sitemap.xml',
+    'manifest.webmanifest',
 ]
 INCLUDE_DIRS = ['assets', 'styles', 'js']
 
@@ -29,6 +31,10 @@ with zipfile.ZipFile(OUT, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9
         if not p.exists():
             raise FileNotFoundError(f'Missing required web file: {p}')
         zf.write(p, arcname=rel)
+    # تضمين أي ملف إثبات ملكية لجوجل في الجذر تلقائياً إن وُجد
+    for gp in sorted(ROOT.glob('google*.html')):
+        if gp.is_file():
+            zf.write(gp, arcname=gp.name)
     for d in INCLUDE_DIRS:
         for p in sorted((ROOT / d).rglob('*')):
             if p.is_file() and not p.name.startswith('.'):

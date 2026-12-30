@@ -1,0 +1,31 @@
+{
+  "name": "سِكّة — منصة المطاعم والسوبر ماركت والتوصيل",
+  "short_name": "سِكّة",
+  "description": "منظومة سِكّة تربط المطاعم والسوبر ماركت بأسرع مناديب التوصيل في مدينتك عبر تطبيقين متكاملين للعمل الاحترافي السريع والآمن.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#361062",
+  "theme_color": "#673B91",
+  "icons": [
+    {
+      "src": "assets/favicon-48.png?v=20261230",
+      "sizes": "48x48",
+      "type": "image/png"
+    },
+    {
+      "src": "assets/sekka-icon-192.png?v=20261230",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/sekka-icon-512.png?v=20261230",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
